@@ -37,6 +37,24 @@
             ]
         },
         {
+            "type": "ExpansionPanel",
+            "name": "SensorPanel",
+            "caption": "External room sensor",
+            "items": [
+                {
+                    "type": "SelectVariable",
+                    "name": "RoomSensor",
+                    "caption": "Room temperature of an own sensor",
+                    "width": "420px"
+                },
+                {
+                    "type": "Label",
+                    "caption": "Only for the display. The air conditioner still regulates by its own sensor, the target temperature stays unchanged.",
+                    "italic": true
+                }
+            ]
+        },
+        {
             "type": "CheckBox",
             "name": "AllowControl",
             "caption": "Allow control (switch the air conditioner from Symcon)"
@@ -134,6 +152,34 @@
                 {
                     "type": "Label",
                     "caption": "Preset and \"Dry comfort\" exclude each other: switching one on ends the other.",
+                    "italic": true
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "name": "PushPanel",
+            "caption": "Messages",
+            "items": [
+                {
+                    "type": "RowLayout",
+                    "name": "PushRowOffline",
+                    "items": []
+                },
+                {
+                    "type": "RowLayout",
+                    "name": "PushRowError",
+                    "items": []
+                },
+                {
+                    "type": "RowLayout",
+                    "name": "PushRowCommand",
+                    "items": []
+                },
+                {
+                    "type": "Label",
+                    "name": "PushTargetInfo",
+                    "caption": "",
                     "italic": true
                 }
             ]

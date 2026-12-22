@@ -239,6 +239,7 @@ function IPS_VariableExists(int $id): bool { return (Stub::$objects[$id]['type']
 function VISU_PostNotification(int $id, string $title, string $text, string $icon, int $target): bool { Stub::$pushes[] = ['visu', $id, $title, $text]; return true; }
 function WFC_PushNotification(int $id, string $title, string $text, string $sound, int $target): bool { Stub::$pushes[] = ['webfront', $id, $title, $text]; return true; }
 function TUPO_SendMessage(int $id, string $title, string $message, int $priority): bool { Stub::$pushes[] = ['pushover', $id, $title, $message]; return true; }
+function IPS_GetLocation(int $id): string { return Stub::$objects[$id]['name'] ?? ''; }
 function IPS_InstanceExists(int $id): bool { return (Stub::$objects[$id]['type'] ?? '') === 'instance'; }
 function IPS_GetName(int $id): string { return Stub::$objects[$id]['name'] ?? ''; }
 function IPS_SetName(int $id, string $name): bool { Stub::$objects[$id]['name'] = $name; return true; }

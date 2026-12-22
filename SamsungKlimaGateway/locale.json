@@ -1,6 +1,7 @@
 {
     "translations": {
         "de": {
+            "\"%s\" is not a tile visualization, WebFront or Pushover instance.": "„%s“ ist keine Kachel-Visualisierung, kein WebFront und keine Pushover-Instanz.",
             "%d air conditioners found": "%d Klimageräte gefunden",
             "%d online": "%d online",
             ".": ",",
@@ -9,6 +10,7 @@
             "Air conditioner %s": "Klima %s",
             "Air conditioners are created in the configurator – the list below is only an overview.": "Klimageräte legt man im Konfigurator an, die Liste unten ist nur eine Übersicht.",
             "Auto": "Auto",
+            "Choose a tile visualization, WebFront or Pushover instance. With a visualization the message goes to all devices with \"Receive notifications\", with Pushover to the devices of the Pushover account.": "Kachel-Visualisierung, WebFront oder Pushover-Instanz wählen. Bei einer Visualisierung geht die Nachricht an alle Geräte mit „Empfange Nachrichten“, bei Pushover an die Geräte des Pushover-Kontos.",
             "Configurator created (%d).": "Konfigurator angelegt (%d).",
             "Connected": "Verbunden",
             "Connected – waiting for messages of an air conditioner. In ESPHome the MQTT server of Symcon must be entered as broker.": "Verbunden – warte auf Meldungen eines Klimageräts. In ESPHome muss der MQTT-Server von Symcon als Broker eingetragen sein.",
@@ -18,26 +20,39 @@
             "Create the instance \"Samsung Klima Konfigurator\" at this gateway? Symcon puts it under \"Konfigurator Instanzen\".": "Instanz „Samsung Klima Konfigurator“ an diesem Gateway anlegen? Symcon legt sie unter „Konfigurator Instanzen“ ab.",
             "Drying": "Entfeuchten",
             "Fan only": "Lüften",
+            "Further target (optional)": "Weiteres Ziel (optional)",
             "Heating": "Heizen",
             "Instance": "Instanz",
             "No connection to the MQTT server": "Keine Verbindung zum MQTT-Server",
             "No connection to the MQTT server – check the MQTT server at the top (\"Change gateway\").": "Keine Verbindung zum MQTT-Server – oben über „Gateway ändern“ prüfen.",
+            "No target is set in the gateway (section \"Notifications\").": "Im Gateway ist kein Ziel eingestellt (Abschnitt „Benachrichtigungen“).",
+            "Notifications": "Benachrichtigungen",
+            "Notifications – %s": "Benachrichtigungen – %s",
             "Off": "Aus",
             "Offline": "Offline",
             "Online": "Online",
             "Open configurator": "Konfigurator öffnen",
             "Overview of the air conditioners": "Übersicht der Klimageräte",
             "Power": "Leistung",
+            "Push to \"%s\" failed.": "Push an „%s“ hat nicht geklappt.",
             "Room": "Raum",
             "Samsung Klima Configurator": "Samsung Klima Konfigurator",
+            "Send test push": "Test-Push senden",
             "State": "Zustand",
             "Target": "Soll",
+            "Target (visualization or Pushover)": "Ziel (Visualisierung oder Pushover)",
+            "Test message of the Samsung Klima Gateway – push messages arrive.": "Testnachricht vom Samsung Klima Gateway – Push-Nachrichten kommen an.",
+            "Test sent to %s – %s": "Test gesendet an %s – %s",
             "The ESP of the air conditioner is offline.": "Der ESP des Klimageräts ist offline.",
             "The MQTT server is not active.": "Der MQTT-Server ist nicht aktiv.",
             "This value cannot be changed.": "Dieser Wert lässt sich nicht ändern.",
+            "Where push messages of the module go. Which messages are sent as push is set in the air conditioner.": "Wohin Push-Nachrichten des Moduls gehen. Welche Meldungen als Push kommen, legt man im Klimagerät fest.",
             "created (%d)": "angelegt (%d)",
+            "is not supported": "wird nicht unterstützt",
             "last message %s": "letzte Meldung %s",
-            "not yet": "noch nicht"
+            "no target set": "kein Ziel eingestellt",
+            "not yet": "noch nicht",
+            "tile visualization": "Kachel-Visualisierung"
         }
     }
 }

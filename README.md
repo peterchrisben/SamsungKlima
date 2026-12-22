@@ -2,7 +2,7 @@
 
 Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 am Gerätebus F1/F2. Der ESP läuft mit **ESPHome** und schickt alle Werte per MQTT an Symcon – lokal, ohne Samsung-Cloud und ohne SmartThings-Abo.
 
-**Aktuelle Version:** 1.0 (Build 1)
+**Aktuelle Version:** 1.0 (Build 2)
 
 ## Inhalt
 
@@ -12,9 +12,11 @@ Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 
 4. [Werte](#4-werte)
 5. [Steuern](#5-steuern)
 6. [Andere Namen in ESPHome](#6-andere-namen-in-esphome)
-7. [PHP-Befehle](#7-php-befehle)
-8. [Fehlersuche](#8-fehlersuche)
-9. [Lizenz und Markenhinweis](#9-lizenz-und-markenhinweis)
+7. [Externer Raumfühler](#7-externer-raumfühler)
+8. [Push-Nachrichten](#8-push-nachrichten)
+9. [PHP-Befehle](#9-php-befehle)
+10. [Fehlersuche](#10-fehlersuche)
+11. [Lizenz und Markenhinweis](#11-lizenz-und-markenhinweis)
 
 ## 1. Funktionsumfang
 
@@ -28,6 +30,8 @@ Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 
 - Bis zu 27 Werte je Klimagerät, einzeln wählbar. Archivierte Variablen bleiben auch ohne Haken erhalten.
 - Steuern nach Freigabe: Ein/Aus, Betriebsart, Solltemperatur, Lüfterstufe, Lamellen, Voreinstellung (WindFree, Eco …), Trocknen Komfort, automatische Reinigung.
 - Erkennt, wenn vom Klimagerät oder vom ESP nichts mehr kommt.
+- Zeigt auf Wunsch die Temperatur eines eigenen Raumfühlers.
+- Push-Nachrichten an Visualisierung oder Pushover.
 
 ## 2. Voraussetzungen
 
@@ -46,7 +50,7 @@ Entwickelt nach der Schnittstelle von AR70F09C1AWNEU und AR70F18C1AWNEU mit ESPH
 2. Im Gateway **Konfigurator anlegen** drücken, danach **Konfigurator öffnen**.
 3. Klimageräte markieren und erstellen. Den Ort wählt man oben unter „Erstelle neue Instanzen in“.
 
-Ein Klimagerät erscheint, sobald es Klima-Werte sendet. Den Namen schlägt das Modul aus dem Präfix vor (`samsung/klima/eg/wohnzimmer` → „Klima EG Wohnzimmer“). Geräte ohne Instanz, die sich sieben Tage nicht melden, verschwinden wieder aus der Liste.
+Ein Klimagerät erscheint, sobald es Klima-Werte sendet oder der MQTT-Server Werte von ihm gespeichert hat. Den Namen schlägt das Modul aus dem Präfix vor (`samsung/klima/eg/wohnzimmer` → „Klima EG Wohnzimmer“). Geräte ohne Instanz, die sich sieben Tage nicht melden, verschwinden wieder aus der Liste.
 
 Von Hand geht es auch: Instanz **Samsung Klima Gerät** anlegen, der Assistent fragt nach dem Klimagerät oder dem MQTT-Präfix.
 
@@ -87,19 +91,38 @@ Die Namen der Werte legt jeder in ESPHome selbst fest. Das Modul kennt die übli
 
 Ein `select` für die Betriebsart, ein `number` für die Solltemperatur und ein `switch` für Ein/Aus sind empfehlenswert. Fehlen sie, nutzt das Modul die Klima-Entität.
 
-## 7. PHP-Befehle
+## 7. Externer Raumfühler
+
+Im Klimagerät unter **Externer Raumfühler** eine Temperatur-Variable auswählen. Das Modul legt dann „Raumtemperatur extern“ an und zeigt diese Temperatur im Überblick zuerst. Die Raumtemperatur des Klimageräts bleibt als eigener Wert erhalten.
+
+Das ist nur eine Anzeige: Das Klimagerät regelt weiter nach seinem eigenen Fühler, das Modul ändert die Solltemperatur nicht.
+
+## 8. Push-Nachrichten
+
+1. Im **Gateway** unter „Benachrichtigungen“ das Ziel wählen: Kachel-Visualisierung, WebFront oder eine Instanz des Moduls „Pushover“. „Test-Push senden“ prüft die Auswahl, auch vor dem Übernehmen.
+2. Im **Klimagerät** unter „Meldungen“ einschalten, was als Push kommen soll. Über „Text bearbeiten …“ lassen sich Titel und Text ändern.
+
+| Meldung | Platzhalter |
+|---|---|
+| ESP offline | {Gerät}, {Grund} |
+| Fehler am Außengerät | {Gerät}, {Fehlercode} |
+| Befehl nicht übernommen | {Gerät}, {Wert}, {Gesendet}, {Gemeldet} |
+
+Gesendet wird einmal je Vorfall. Dass etwas wieder in Ordnung ist, steht nur in den Meldungen von Symcon.
+
+## 9. PHP-Befehle
 
 Werte ändern: `RequestAction($VariablenID, $Wert);`
 
 `SKLIMA_CreateConfigurator(int $InstanzID): int` – legt den Konfigurator am Gateway an und liefert seine ID.
 
-## 8. Fehlersuche
+## 10. Fehlersuche
 
 - **Kein Klimagerät gefunden:** Broker-Adresse, Benutzer und Passwort in ESPHome prüfen. Im Debug des Gateways erscheinen die Meldungen erkannter Geräte.
 - **Wert fehlt:** In der Liste steht „nicht gemeldet“ → unter „Zuordnung“ nachsehen.
 - **Update angekommen?** Ganz unten in jedem Formular steht die installierte Version.
 
-## 9. Lizenz und Markenhinweis
+## 11. Lizenz und Markenhinweis
 
 CC BY-NC-SA 4.0, siehe [LICENSE](LICENSE). Autor: Peter Chrisben.
 

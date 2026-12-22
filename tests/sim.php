@@ -34,7 +34,7 @@ function val(int $inst, string $ident) { return ($id = vid($inst, $ident)) ? Get
 function display(int $inst, string $ident): array { return Stub::$objects[vid($inst, $ident)]['profile']; }
 function receive(int $gw, string $topic, string $payload): void
 {
-    $json = json_encode(['DataID' => '{7F7632D9-FA40-4F38-8DEA-C83CD4325A32}', 'PacketType' => 3, 'QualityOfService' => 0, 'Retain' => true, 'Topic' => $topic, 'Payload' => $payload]);
+    $json = json_encode(['DataID' => '{7F7632D9-FA40-4F38-8DEA-C83CD4325A32}', 'PacketType' => 3, 'QualityOfService' => 0, 'Retain' => true, 'Topic' => $topic, 'Payload' => mb_convert_encoding($payload, 'UTF-8', 'ISO-8859-1')]); // byte by byte like the MQTT server
     if (preg_match('/^' . Stub::$instances[$gw]->__receiveFilter() . '$/', $json)) { // like Symcon, slashes escaped as \/
         Stub::$instances[$gw]->ReceiveData($json);
     } else {
@@ -61,6 +61,9 @@ function sent(int $gw): array
 {
     $all = array_map(fn($j) => json_decode($j, true), Stub::$instances[$gw]->sentToParent);
     Stub::$instances[$gw]->sentToParent = [];
+    foreach ($all as &$message) {
+        $message['Payload'] = mb_convert_encoding($message['Payload'], 'ISO-8859-1', 'UTF-8');
+    }
     return $all;
 }
 function setProp(int $id, string $name, $value): void { IPS_SetProperty($id, $name, $value); IPS_ApplyChanges($id); }
@@ -163,7 +166,7 @@ check('Überblick Gerät', str_contains($f['elements'][0]['caption'], '● Verbu
 check('Panel Werte', item($f, 'ValuesPanel')['caption'] === 'Werte – 17 von 27 angelegt', item($f, 'ValuesPanel')['caption']);
 check('Zuordnung alles erkannt', item($f, 'MappingPanel')['caption'] === 'Zuordnung – alles erkannt', item($f, 'MappingPanel')['caption']);
 check('Assistent bleibt zu', item($f, 'SetupWizard')['visible'] === false && item($f, 'StartSetup') === null);
-check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 1) vom 22.12.2026'), end($f['actions'])['caption']);
+check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 2) vom 22.12.2026'), end($f['actions'])['caption']);
 IPS_RequestAction($dev, 'Select', 'all');
 $all = json_decode(Stub::$instances[$dev]->__formFields()['Values']['values'], true);
 check('Knopf „Alle“', count($all) === 27 && !in_array(false, array_column($all, 'Show'), true));
@@ -228,7 +231,7 @@ Stub::FireTimer($dev, 'Verify');
 check('Warnung, wenn nicht übernommen', logs('hat „Automatische Reinigung“ nicht übernommen: gesendet Ein, gemeldet Aus') === 1);
 check('Prüf-Timer aus', Stub::$instances[$dev]->__timers()['Verify']['interval'] === 0);
 check('Sollwert außerhalb', str_contains(failure(fn() => IPS_RequestAction($dev, 'Target', 35)), 'zwischen 16 und 30'));
-check('Unbekannte Auswahl', failure(fn() => IPS_RequestAction($dev, 'Mode', 9)) === 'Diese Auswahl gibt es nicht.');
+check('Unbekannte Auswahl', failure(fn() => IPS_RequestAction($dev, 'Mode', 9)) === 'Diese Auswahl gibt es nicht. Möglich: 0 = Auto, 1 = Kühlen, 2 = Entfeuchten, 3 = Lüften, 4 = Heizen.');
 receive($gw, EG . '/climate/klimaanlage/fan_mode/state', 'Turbo');
 check('Turbo gemeldet → Auswahl', val($dev, 'Fan') === 4 && str_contains(display($dev, 'Fan')['OPTIONS'], 'Turbo'));
 receive($gw, EG . '/climate/klimaanlage/preset/state', 'LongReach');
@@ -317,6 +320,147 @@ unset($d);
 Stub::$instances[$gw]->__setAttr('Devices', json_encode($devices));
 Stub::FireTimer($gw, 'Watch');
 check('Alte Geräte ohne Instanz verschwinden', array_keys(json_decode(Stub::$instances[$gw]->__getAttr('Devices'), true)) === [$other, EG, 'samsung/klima/og/bad'], Stub::$instances[$gw]->__getAttr('Devices'));
+
+// ---------------------------------------------------------------- umlauts, stored values, status (first test 22.12.2026)
+check('Text schon richtig', SamsungKlimaCatalog::Text('Schnellkühlung °C') === 'Schnellkühlung °C' && SamsungKlimaCatalog::Text("a\xFCb") === "a\xFCb");
+receive($gw, EG . '/climate/klimaanlage/preset/state', 'Schnellkühlung');
+check('Schnellkühlung erkannt', val($dev, 'Preset') === 3 && !str_contains(display($dev, 'Preset')['OPTIONS'], 'Ã') && !str_contains(Stub::$instances[$dev]->__getAttr('SeenPresets'), 'hlung'), val($dev, 'Preset'));
+receive($gw, EG . '/climate/klimaanlage/preset/state', 'none');
+sent($gw);
+RequestAction(vid($dev, 'Preset'), 3);
+check('Schnellkühlung richtig gesendet', sent($gw)[0]['Payload'] === 'Schnellkühlung');
+Stub::$instances[$dev]->__setAttr('SeenPresets', json_encode(['LongReach', 'Party', 'SchnellkÃ¼hlung']));
+IPS_ApplyChanges($dev);
+check('Kaputter Eintrag aus Build 1 verschwindet', !str_contains(display($dev, 'Preset')['OPTIONS'], 'Ã') && substr_count(display($dev, 'Preset')['OPTIONS'], 'hlung') === 1, display($dev, 'Preset'));
+
+$retained = [];
+function MQTT_GetRetainedMessageTopicList(int $id): array { global $retained; return array_keys($retained); }
+function MQTT_GetRetainedMessage(int $id, string $topic): array { global $retained; return ['Topic' => $topic, 'Payload' => mb_convert_encoding($retained[$topic], 'UTF-8', 'ISO-8859-1')]; }
+$server = Stub::NewID();
+Stub::$objects[$server] = ['type' => 'instance', 'class' => 'MQTTServer', 'module' => SamsungKlimaGUID::MQTT_SERVER, 'parent' => 0, 'name' => 'MQTT Server', 'status' => 102, 'connection' => 0];
+Stub::$parentActive = false;
+$gw2 = Stub::CreateInstance('SamsungKlimaGateway');
+check('Noch ohne MQTT-Server', IPS_GetInstance($gw2)['InstanceStatus'] === 201);
+Stub::$parentActive = true;
+Stub::$objects[$gw2]['connection'] = $server;
+Stub::$instances[$gw2]->MessageSink(time(), $gw2, FM_CONNECT, []);
+check('Verbunden: Status sofort aktiv', IPS_GetInstance($gw2)['InstanceStatus'] === 102);
+$retained = ['esp/bad/status' => 'online', 'esp/bad/sensor/feuchte/state' => '50', EG . '/status' => 'online', EG . '/switch/power/command' => 'ON'];
+foreach (VALUES as $topic => $payload) {
+    $retained[EG . "/$topic"] = $payload;
+}
+$retained[EG . '/climate/klimaanlage/preset/state'] = 'Schnellkühlung';
+receive($gw2, EG . '/sensor/raumtemperatur/state', '23.6');
+receive($gw2, EG . '/climate/klimaanlage/mode/state', 'cool');
+check('Danach Abruf vorgemerkt', Stub::$instances[$gw2]->__timers()['Retained']['interval'] === 1000);
+$dev2 = Stub::CreateInstance('SamsungKlimaDevice', ['Topic' => EG], 0, $gw2);
+check('Vor dem Abruf fehlt Trocknen Komfort', vid($dev2, 'DryComfort') === 0);
+Stub::FireTimer($gw2, 'Retained');
+check('Gespeicherte Werte übernommen', val($dev2, 'DryComfort') === false && val($dev2, 'Clean') === false && val($dev2, 'Preset') === 3 && val($dev2, 'Outside') === 5.7, [val($dev2, 'DryComfort'), val($dev2, 'Preset')]);
+check('Neuerer Wert bleibt', val($dev2, 'Room') === 23.6);
+check('Alte Laufzeit nicht übernommen', !str_contains(Stub::$instances[$gw2]->__getAttr('Devices'), 'uptime'));
+check('Nur die Klimaanlage', array_keys(json_decode(Stub::$instances[$gw2]->__getAttr('Devices'), true)) === [EG]);
+receive($gw2, EG . '/sensor/uptime/state', '100');
+check('Zuordnung vollständig', item(form($dev2), 'MappingPanel')['caption'] === 'Zuordnung – alles erkannt', item(form($dev2), 'MappingPanel')['caption']);
+check('Abruf nur einmal', Stub::$instances[$gw2]->__timers()['Retained']['interval'] === 0);
+
+// Only stored values, nothing received yet
+$gw3 = Stub::CreateInstance('SamsungKlimaGateway', [], 0, $server);
+Stub::FireTimer($gw3, 'Retained');
+check('Gefunden ohne neue Meldung', str_contains(form($gw3)['elements'][0]['caption'], '1 Klimagerät gefunden  ·  1 online') && !str_contains(form($gw3)['elements'][0]['caption'], 'letzte Meldung'), form($gw3)['elements'][0]['caption']);
+$dev3 = Stub::CreateInstance('SamsungKlimaDevice', ['Topic' => EG], 0, $gw3);
+check('Gespeicherte Werte sind kein Datenempfang', vid($dev3, 'LastData') === 0 && val($dev3, 'Room') === 21.4 && val($dev3, 'Online') === true);
+
+// ---------------------------------------------------------------- own room sensor (only for the display)
+$sensor = Stub::NewID();
+Stub::$objects[$sensor] = ['type' => 'variable', 'parent' => 0, 'name' => 'Fühler Wohnzimmer', 'value' => 22.94, 'vartype' => VARIABLETYPE_FLOAT, 'updated' => time()];
+receive($gw, EG . '/sensor/raumtemperatur/state', '23.6');
+receive($gw, EG . '/number/solltemperatur/state', '24');
+$rowNames = fn(): array => array_column(item(form($dev), 'Values')['values'], 'Name');
+check('Ohne Fühler keine Zeile', !in_array('Raumtemperatur extern', $rowNames(), true) && count($rowNames()) === 27 && item(form($dev), 'SensorPanel')['caption'] === 'Externer Raumfühler – nicht benutzt', item(form($dev), 'SensorPanel')['caption']);
+sent($gw);
+setProp($dev, 'RoomSensor', $sensor);
+check('Mit Fühler eigene Variable, interne bleibt', val($dev, 'RoomExtern') === 22.94 && val($dev, 'Room') === 23.6);
+check('Nichts ans Klimagerät gesendet', sent($gw) === [] && val($dev, 'Target') === 24.0);
+check('28 Werte', count($rowNames()) === 28 && item(form($dev), 'SensorPanel')['caption'] === 'Externer Raumfühler – 22,9 °C');
+check('Überblick mit beiden Werten', str_contains(form($dev)['elements'][0]['caption'], 'Raum 22,9 °C (Klimagerät 23,6 °C)'), form($dev)['elements'][0]['caption']);
+$roomOf = function (string $name) use ($gw): string { foreach (item(form($gw), 'Devices')['values'] as $row) { if ($row['Name'] === $name) { return $row['Room']; } } return ''; };
+check('Übersicht im Gateway zeigt den Fühler', $roomOf(IPS_GetName($dev)) === '22,9 °C', $roomOf(IPS_GetName($dev)));
+SetValue($sensor, 21.5);
+check('Fühler ändert sich', val($dev, 'RoomExtern') === 21.5);
+check('Als Referenz angemeldet', Stub::$instances[$dev]->__references() === [$sensor]);
+IPS_RequestAction($dev, 'Details', 'RoomExtern');
+check('Details nennen den Fühler', str_contains(Stub::$instances[$dev]->__formFields()['Details']['caption'], 'Fühler Wohnzimmer'));
+$keep = Stub::$objects[$sensor];
+unset(Stub::$objects[$sensor]);
+check('Gelöschter Fühler: Klimagerät zählt', str_contains(form($dev)['elements'][0]['caption'], 'Raum 23,6 °C') && str_contains(item(form($dev), 'SensorPanel')['caption'], 'kein gültiger Wert'));
+Stub::$objects[$sensor] = $keep;
+setProp($dev, 'RoomSensor', 0);
+check('Fühler abgewählt: Variable und Referenz weg', vid($dev, 'RoomExtern') === 0 && Stub::$instances[$dev]->__references() === [] && !isset(Stub::$instances[$dev]->GetMessageList()[$sensor]));
+
+// ---------------------------------------------------------------- push messages
+$target = function (string $module, string $name): int {
+    $id = Stub::NewID();
+    Stub::$objects[$id] = ['type' => 'instance', 'class' => $name, 'module' => $module, 'parent' => 0, 'name' => $name, 'status' => 102, 'connection' => 0];
+    return $id;
+};
+$tile = $target('{00000000-0000-0000-0000-000000000001}', 'Kachel Visualisierung');
+$pushover = $target(SamsungKlimaGUID::PUSHOVER, 'Pushover');
+$wrong = $target('{00000000-0000-0000-0000-000000000002}', 'Lampe');
+$field = fn(int $id, string $name): string => Stub::$instances[$id]->__formFields()[$name]['caption'] ?? '';
+check('Kein Ziel', str_contains(item(form($gw), 'NotifyPanel')['caption'], 'kein Ziel eingestellt') && str_contains(item(form($dev), 'PushTargetInfo')['caption'], 'noch kein Ziel') && item(form($dev), 'PushPanel')['caption'] === 'Meldungen – keine als Push');
+IPS_RequestAction($gw, 'TargetTest', json_encode([0, 0]));
+check('Test ohne Ziel: Hinweis', str_contains($field($gw, 'PushResult'), 'kein') || str_contains($field($gw, 'PushResult'), 'keine'), $field($gw, 'PushResult'));
+Stub::$pushes = [];
+IPS_RequestAction($gw, 'TargetTest', json_encode([$tile, $pushover]));
+check('Test mit Feldwerten vor dem Übernehmen, Kachel und Pushover', array_column(Stub::$pushes, 0) === ['visu', 'pushover'] && str_contains($field($gw, 'PushResult'), 'Test gesendet an Kachel Visualisierung, Pushover'), $field($gw, 'PushResult'));
+IPS_RequestAction($gw, 'TargetKind', json_encode(['PushVisu2Kind', $pushover]));
+check('Pushover erkannt', $field($gw, 'PushVisu2Kind') === 'Pushover');
+IPS_RequestAction($gw, 'TargetTest', json_encode([$wrong, 0]));
+check('Falsches Ziel', str_contains($field($gw, 'PushResult'), 'keine Pushover-Instanz'), $field($gw, 'PushResult'));
+IPS_SetProperty($gw, 'PushVisu1', $tile);
+setProp($gw, 'PushVisu2', $pushover);
+check('Ziele als Referenz', Stub::$instances[$gw]->__references() === [$tile, $pushover]);
+check('Ziele im Formular', item(form($gw), 'NotifyPanel')['caption'] === 'Benachrichtigungen – Kachel Visualisierung, Pushover' && item(form($gw), 'PushVisu2Kind')['caption'] === 'Pushover' && str_contains(item(form($dev), 'PushTargetInfo')['caption'], 'zurzeit: Kachel Visualisierung, Pushover'), item(form($dev), 'PushTargetInfo'));
+
+Stub::$pushes = [];
+receive($gw, EG . '/sensor/fehlercode_au__enger__t/state', '101');
+receive($gw, EG . '/sensor/fehlercode_au__enger__t/state', '101');
+check('Fehlercode: eine Warnung, ohne Schalter kein Push', logs('Das Außengerät meldet den Fehlercode 101') === 1 && Stub::$pushes === []);
+receive($gw, EG . '/sensor/fehlercode_au__enger__t/state', '0');
+check('Fehler weg: Erledigt-Meldung', logs('keinen Fehler mehr (vorher Fehlercode 101)') === 1);
+foreach (['Offline', 'Error', 'Command'] as $name) {
+    IPS_SetProperty($dev, $name . 'Push', true);
+}
+IPS_ApplyChanges($dev);
+check('Drei als Push', item(form($dev), 'PushPanel')['caption'] === 'Meldungen – 3 als Push');
+receive($gw, EG . '/sensor/fehlercode_au__enger__t/state', '202');
+receive($gw, EG . '/sensor/fehlercode_au__enger__t/state', '202');
+check('Fehler als Push an beide Ziele, einmal', Stub::$pushes === [['visu', $tile, 'Klima EG Wohnzimmer: Fehler', 'Das Außengerät meldet den Fehlercode 202.'], ['pushover', $pushover, 'Klima EG Wohnzimmer: Fehler', 'Das Außengerät meldet den Fehlercode 202.']], Stub::$pushes);
+receive($gw, EG . '/sensor/fehlercode_au__enger__t/state', '0');
+check('Erledigt ohne Push', count(Stub::$pushes) === 2);
+Stub::$pushes = [];
+receive($gw, EG . '/status', 'offline');
+Stub::FireTimer($dev, 'Check');
+receive($gw, EG . '/status', 'online');
+check('Offline als Push, einmal', count(Stub::$pushes) === 2 && Stub::$pushes[0][2] === 'Klima EG Wohnzimmer: offline' && Stub::$pushes[0][3] === 'Der ESP des Klimageräts ist offline.', Stub::$pushes);
+Stub::$pushes = [];
+buffer($dev, 'Pending', '{}');
+receive($gw, EG . '/switch/power/state', 'OFF');
+RequestAction(vid($dev, 'Power'), true);
+$pending = json_decode(buffer($dev, 'Pending'), true);
+$pending['Power']['time'] -= 60;
+buffer($dev, 'Pending', json_encode($pending));
+Stub::FireTimer($dev, 'Verify');
+check('Befehl nicht übernommen als Push', count(Stub::$pushes) === 2 && Stub::$pushes[1][3] === '„Ein/Aus“ wurde nicht übernommen: gesendet Ein, gemeldet Aus.', Stub::$pushes);
+IPS_RequestAction($dev, 'PushPreview', json_encode(['Error', 'Hallo {Gerät}', 'Code {Fehlercode}']));
+check('Vorschau folgt', $field($dev, 'ErrorPushPreview') === 'Vorschau: Hallo Klima EG Wohnzimmer – Code 101', $field($dev, 'ErrorPushPreview'));
+Stub::$pushes = [];
+IPS_RequestAction($dev, 'PushTest', json_encode(['Error', '', 'Eigener Text']));
+check('Test aus dem Dialog, leerer Titel = Standard', Stub::$pushes[0][2] === 'Klima EG Wohnzimmer: Fehler' && Stub::$pushes[0][3] === 'Eigener Text' && str_contains($field($dev, 'ErrorPushTestResult'), 'Test gesendet'));
+IPS_RequestAction($dev, 'PushDefault', 'Error');
+check('Standardtext', Stub::$instances[$dev]->__formFields()['ErrorPushText']['value'] === 'Das Außengerät meldet den Fehlercode {Fehlercode}.');
+check('Unbekannter Ident weiter abgelehnt', str_contains(failure(fn() => IPS_RequestAction($dev, 'Quatsch', 1)), 'Invalid ident'));
 
 check('Alle Texte übersetzt', Stub::$missingTranslations === [], array_keys(Stub::$missingTranslations));
 check('Kein Buffer zu groß', array_filter(Stub::$log, fn($l) => str_contains($l, '[WARNUNG] Buffer')) === []);

@@ -2,20 +2,22 @@
 
 | Was | Wie prüfen | Wann | Status |
 |---|---|---|---|
-| Finden | Gateway anlegen, nach wenigen Minuten vier Klimageräte in der Übersicht | sofort | offen |
-| Konfigurator | anlegen, öffnen, alle vier erstellen, Namen und Verbindung ok | sofort | offen |
-| Werte | mit der ESPHome-Seite vergleichen; wie schnell sind alle da? | sofort | offen |
-| Darstellung | Browser und Symcon-App (kein „Invalid Configuration“) | sofort | offen |
-| Assistent | „Samsung Klima Gerät“ von Hand anlegen, Auswahl und Präfix von Hand | sofort | offen |
-| Steuern | an EINEM Gerät: Ein/Aus, Betriebsart, Solltemperatur | nach dem Lesen | offen |
-| Lüfter, Lamellen, Voreinstellungen | jede Auswahl einmal, Rückmeldung ohne Warnung; WindFree beim Kühlen | nach dem Schalten | offen |
-| Trocknen Komfort | an: Voreinstellung springt auf „Keine“; aus: bleibt so | nach dem Schalten | offen |
-| ESP stromlos | Status „offline“, danach wieder „online“, keine alten Befehle | nach dem Schalten | offen |
+| Einrichten | Gateway, Konfigurator, vier Klimageräte | – | ok (Build 1, 22.12.2026) |
+| Werte und Steuern | alle Werte und acht Steuerungen an einem Gerät | – | ok (Build 1, 22.12.2026) |
+| Schnellkühlung | Text richtig, nur einmal in der Auswahl; aus Symcon einschalten, Gerät übernimmt | nach dem Update | offen (Build 2) |
+| Gespeicherte Werte | noch nicht angelegtes Klimagerät erstellen: Trocknen Komfort, Reinigung, Version und IP sofort da | nach dem Update | offen (Build 2) |
+| Gateway-Status | nach dem Update „Instanz ist aktiv“ | nach dem Update | offen (Build 2) |
+| Raumfühler | Variable wählen, „Raumtemperatur extern“ folgt, Solltemperatur bleibt | danach | offen (Build 2) |
+| Push | Test-Push im Gateway, „Test senden“ im Dialog, Pushover | danach | offen (Build 2) |
+| Push bei offline | Schalter an, ESP stromlos: eine Nachricht, danach „wieder online“ nur in den Meldungen | danach | offen (Build 2) |
+| Fehlercode | Warnung und Push, wenn das Außengerät einen Code meldet | bei Gelegenheit | offen (Build 2) |
+| Darstellung | Symcon-App (kein „Invalid Configuration“) | jederzeit | offen |
+| Assistent | „Samsung Klima Gerät“ von Hand anlegen | jederzeit | offen |
+| WindFree beim Kühlen | einschalten, bleibt an | im Sommer | offen |
 | Neustart Symcon | Werte und Liste sind wieder da | am Ende | offen |
 
 # Nächste Builds
 
-- Externe Raumtemperatur zur Anzeige (ohne Nachführen des Sollwerts), interne bleibt
-- Push-Nachrichten, Fensterkontakte, Absenkung, connect2KNX-Schnittstelle
+- Build 3: Fensterkontakte, Absenkung, connect2KNX-Schnittstelle
 - Verbrauch aus eigenem Zähler (z. B. Shelly Pro EM)
 - Später: Display, Kachel, weitere Verbindungswege

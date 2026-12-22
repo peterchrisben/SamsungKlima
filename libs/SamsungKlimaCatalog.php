@@ -34,6 +34,7 @@ final class SamsungKlimaCatalog
         'Clean'       => [self::GROUP_OPERATION, 'Automatic cleaning', VARIABLETYPE_BOOLEAN, 'onoff', 17, true, ['switch/automatische_reinigung', 'switch/automatic_cleaning']],
 
         'Room'        => [self::GROUP_MEASURE, 'Room temperature', VARIABLETYPE_FLOAT, 'temp', 30, true, ['sensor/raumtemperatur', 'sensor/room_temperature', '@current_temperature']],
+        'RoomExtern'  => [self::GROUP_MEASURE, 'Room temperature external', VARIABLETYPE_FLOAT, 'temp', 35, true, []], // only with an own sensor
         'Humidity'    => [self::GROUP_MEASURE, 'Humidity', VARIABLETYPE_FLOAT, 'humidity', 31, true, ['sensor/luftfeuchtigkeit', 'sensor/room_humidity']],
         'Outside'     => [self::GROUP_MEASURE, 'Outside temperature', VARIABLETYPE_FLOAT, 'temp', 32, true, ['sensor/au__entemperatur', 'sensor/aussentemperatur', 'sensor/outdoor_temperature']],
         'EvaIn'       => [self::GROUP_MEASURE, 'Evaporator inlet', VARIABLETYPE_FLOAT, 'temp', 33, false, ['sensor/verdampfer_eintritt', 'sensor/indoor_eva_in_temperature']],
@@ -97,6 +98,17 @@ final class SamsungKlimaCatalog
         'longreach' => 6, 'long reach' => 6, 'eco' => 7, 'windfree' => 9
     ];
     public const PRESET_OWN = 100;
+
+    /**
+     * Text of an MQTT message. The MQTT server hands over every byte as a character of its own, so "ü" arrives as
+     * "Ã¼". Text that is correct already stays as it is.
+     */
+    public static function Text(string $payload): string
+    {
+        $bytes = mb_convert_encoding($payload, 'ISO-8859-1', 'UTF-8');
+        return mb_check_encoding($payload, 'UTF-8') && mb_convert_encoding($bytes, 'UTF-8', 'ISO-8859-1') === $payload && mb_check_encoding($bytes, 'UTF-8')
+            ? $bytes : $payload;
+    }
 
     /** Splits a topic: [prefix, entity, sub topic of the climate entity] – null if it carries no value. */
     public static function SplitTopic(string $topic): ?array

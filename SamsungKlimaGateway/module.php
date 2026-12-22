@@ -14,13 +14,19 @@ declare(strict_types=1);
 require_once __DIR__ . '/../libs/SamsungKlimaVersion.php';
 require_once __DIR__ . '/../libs/SamsungKlimaGUID.php';
 require_once __DIR__ . '/../libs/SamsungKlimaCatalog.php';
+require_once __DIR__ . '/../libs/SamsungKlimaReferences.php';
+require_once __DIR__ . '/../libs/SamsungKlimaPushTargets.php';
 
 class SamsungKlimaGateway extends IPSModule
 {
+    use SamsungKlimaReferences;
+    use SamsungKlimaPushTargets;
+
     private const STATUS_NO_PARENT = 201;
     private const WATCH_MS = 60000;
     private const FORGET_AFTER = 7 * 86400;   // air conditioner without instance and without messages leaves the list
     private const SEEN_EVERY = 3600;          // write "last seen" at most hourly (attribute)
+    private const RETAINED_MS = 1000;         // fetch the stored values of the MQTT server a moment later, never while it sends
     private const CANDIDATES_MAX = 50;        // other ESPHome devices that are no air conditioner (yet)
     private const JSON_FLAGS = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE;
 
@@ -28,14 +34,22 @@ class SamsungKlimaGateway extends IPSModule
     {
         parent::Create();
         $this->ConnectParent(SamsungKlimaGUID::MQTT_SERVER);
+        $this->RegisterPropertyInteger('PushVisu1', 0); // targets of push messages (tile visualization, WebFront, Pushover)
+        $this->RegisterPropertyInteger('PushVisu2', 0);
         $this->RegisterAttributeString('Devices', '{}'); // prefix => {entities, seen}: found air conditioners
         $this->RegisterTimer('Watch', 0, 'IPS_RequestAction($_IPS[\'TARGET\'], \'Watch\', \'\');');
+        $this->RegisterTimer('Retained', 0, 'IPS_RequestAction($_IPS[\'TARGET\'], \'Retained\', \'\');');
     }
 
     public function ApplyChanges()
     {
         parent::ApplyChanges();
         $this->RegisterMessage(0, IPS_KERNELSTARTED);
+        // A new gateway is often connected to the MQTT server only after ApplyChanges
+        $this->RegisterMessage($this->InstanceID, FM_CONNECT);
+        $this->RegisterMessage($this->InstanceID, FM_DISCONNECT);
+        $this->WatchServer();
+        $this->SyncReferences([$this->ReadPropertyInteger('PushVisu1'), $this->ReadPropertyInteger('PushVisu2')]);
         // Only topics that can carry values or the state of an ESP – debug logs of ESPHome stay outside
         $this->SetReceiveDataFilter('.*"Topic":"[^"]*(climate|sensor|switch|number|select|status)[^"]*".*');
         if (IPS_GetKernelRunlevel() !== KR_READY) {
@@ -43,28 +57,55 @@ class SamsungKlimaGateway extends IPSModule
         }
         $this->SetTimerInterval('Watch', self::WATCH_MS);
         $this->Watch();
+        $this->SetTimerInterval('Retained', self::RETAINED_MS);
         $this->SendToDevice('*', ['Event' => 'refresh']);
     }
 
     public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
     {
-        if ($Message === IPS_KERNELSTARTED) {
-            $this->ApplyChanges();
+        switch ($Message) {
+            case IPS_KERNELSTARTED:
+            case FM_CONNECT:
+            case FM_DISCONNECT:
+                $this->ApplyChanges();
+                break;
+            case IM_CHANGESTATUS:
+                if ($SenderID === (int) $this->GetBuffer('Server')) {
+                    $this->Watch();
+                    $this->SetTimerInterval('Retained', self::RETAINED_MS);
+                }
+                break;
         }
     }
 
     public function RequestAction($Ident, $Value)
     {
-        if ($Ident !== 'Watch') {
-            throw new Exception('Invalid ident: ' . $Ident);
+        switch ($Ident) {
+            case 'Watch':
+                $this->Watch();
+                return;
+            case 'Retained':
+                $this->SetTimerInterval('Retained', 0);
+                $this->LoadRetained();
+                return;
+            case 'TargetTest':
+                $this->TargetTest((string) $Value);
+                return;
+            case 'TargetKind':
+                $field = json_decode((string) $Value, true);
+                if (is_array($field) && in_array($field[0] ?? '', ['PushVisu1Kind', 'PushVisu2Kind'], true)) {
+                    $this->UpdateFormField($field[0], 'caption', $this->TargetKindText((int) ($field[1] ?? 0)));
+                }
+                return;
         }
-        $this->Watch();
+        throw new Exception('Invalid ident: ' . $Ident);
     }
 
     public function GetConfigurationForm()
     {
         $form = json_decode((string) file_get_contents(__DIR__ . '/form.json'), true);
         $form['elements'][0]['caption'] = $this->OverviewText();
+        $form['elements'][1] = $this->FillNotifyPanel($form['elements'][1]);
         $configurator = $this->ConfiguratorID();
         $rows = $this->DeviceRows();
         foreach ($form['actions'] as &$item) {
@@ -88,6 +129,21 @@ class SamsungKlimaGateway extends IPSModule
         return json_encode(SamsungKlimaVersion::Append($form), self::JSON_FLAGS);
     }
 
+    private function FillNotifyPanel(array $panel): array
+    {
+        $names = array_map('IPS_GetName', $this->PushTargets());
+        $panel['caption'] = sprintf($this->Translate('Notifications – %s'), $names === [] ? $this->Translate('no target set') : implode(', ', $names));
+        foreach ($panel['items'] as &$row) {
+            foreach ($row['items'] ?? [] as $index => $item) {
+                if (in_array($item['name'] ?? '', ['PushVisu1Kind', 'PushVisu2Kind'], true)) {
+                    $row['items'][$index]['caption'] = $this->TargetKindText($this->ReadPropertyInteger(substr($item['name'], 0, -4)));
+                }
+            }
+        }
+        unset($row);
+        return $panel;
+    }
+
     /** Messages of the MQTT server. */
     public function ReceiveData($JSONString)
     {
@@ -96,7 +152,10 @@ class SamsungKlimaGateway extends IPSModule
             return '';
         }
         $topic = (string) $data['Topic'];
-        $payload = trim((string) ($data['Payload'] ?? ''));
+        $payload = trim(SamsungKlimaCatalog::Text((string) ($data['Payload'] ?? '')));
+        if ($this->GetStatus() !== 102) {
+            $this->Watch(); // a message proves the connection
+        }
         if (str_ends_with($topic, '/status')) {
             $state = strtolower($payload);
             if ($state === 'online' || $state === 'offline') {
@@ -125,10 +184,17 @@ class SamsungKlimaGateway extends IPSModule
                 if ($prefix === '') {
                     return '';
                 }
-                $device = $this->Devices()[$prefix] ?? $this->Register($prefix);
-                return json_encode(['Entities' => $device['entities'], 'Values' => $this->Values($prefix)], self::JSON_FLAGS);
+                $device = $this->Devices()[$prefix] ?? null;
+                if ($device === null) {
+                    $device = $this->Register($prefix);
+                    $this->SetTimerInterval('Retained', self::RETAINED_MS);
+                }
+                return json_encode(['Entities' => $device['entities'], 'Values' => $this->Values($prefix), 'PushTargets' => array_map('IPS_GetName', $this->PushTargets())], self::JSON_FLAGS);
             case 'Devices':
                 return json_encode($this->DeviceList(), self::JSON_FLAGS);
+            case 'Push':
+                $result = $this->SendPush((string) ($data['Title'] ?? ''), (string) ($data['Text'] ?? ''));
+                return json_encode(['errors' => $result['errors'], 'result' => $this->PushResultText($result)], self::JSON_FLAGS);
             case 'Write':
                 return json_encode($this->Write($prefix, (string) ($data['Path'] ?? ''), (string) ($data['Payload'] ?? '')), self::JSON_FLAGS);
         }
@@ -206,6 +272,77 @@ class SamsungKlimaGateway extends IPSModule
         $this->SetBuffer($this->ValuesBuffer($prefix), json_encode($found, self::JSON_FLAGS));
         $this->SetBuffer('LastMessage', (string) time());
         $this->Register($prefix, $entities);
+        $this->SetTimerInterval('Retained', self::RETAINED_MS); // values that only come on a change
+        $this->SendToDevice($prefix, ['Event' => 'refresh']);
+    }
+
+    /**
+     * Fetches the values the MQTT server has stored. ESPHome sends some of them only when they change (switches) or
+     * when it connects (version, address) – a new instance would otherwise miss them until then. Values received
+     * meanwhile are newer and stay; the time of the last message is not touched, stored values can be old.
+     */
+    private function LoadRetained(): void
+    {
+        $server = (int) IPS_GetInstance($this->InstanceID)['ConnectionID'];
+        if ($server === 0 || !$this->HasActiveParent() || !function_exists('MQTT_GetRetainedMessageTopicList')
+            || IPS_GetInstance($server)['ModuleInfo']['ModuleID'] !== SamsungKlimaGUID::MQTT_SERVER) {
+            return;
+        }
+        $found = [];
+        foreach ((array) @MQTT_GetRetainedMessageTopicList($server) as $topic) {
+            $topic = (string) $topic;
+            if (str_ends_with($topic, '/status')) {
+                $prefix = substr($topic, 0, -strlen('/status'));
+                $entity = 'status';
+            } else {
+                $parts = SamsungKlimaCatalog::SplitTopic($topic);
+                if ($parts === null || $parts[1] === 'sensor/uptime') {
+                    continue; // an old uptime would give a wrong start time, the ESP sends it every minute anyway
+                }
+                $prefix = $parts[0];
+                $entity = $parts[2] === '' ? $parts[1] : $parts[1] . '/' . $parts[2];
+            }
+            $found[$prefix][$entity] = $topic;
+        }
+        foreach ($found as $prefix => $topics) {
+            $prefix = (string) $prefix;
+            $entities = array_values(array_diff(array_keys($topics), ['status']));
+            if (!isset($this->Devices()[$prefix]) && !$this->IsAirConditioner($entities)) {
+                continue;
+            }
+            $values = [];
+            foreach ($topics as $entity => $topic) {
+                $message = @MQTT_GetRetainedMessage($server, $topic);
+                if (is_array($message) && isset($message['Payload'])) {
+                    $text = trim(SamsungKlimaCatalog::Text((string) $message['Payload']));
+                    $values[$entity] = $entity === 'status' ? strtolower($text) : $text;
+                }
+            }
+            $this->AddRetained($prefix, $values);
+        }
+    }
+
+    private function AddRetained(string $prefix, array $values): void
+    {
+        $missing = $this->Locked('Values', function () use ($prefix, $values): array {
+            $known = $this->Values($prefix);
+            $missing = array_diff_key($values, $known);
+            if ($missing !== []) {
+                $this->SetBuffer($this->ValuesBuffer($prefix), json_encode($known + $missing, self::JSON_FLAGS));
+            }
+            return $missing;
+        });
+        if ($missing === []) {
+            return;
+        }
+        $this->SendDebug('Stored values', $prefix . ': ' . implode(', ', array_keys($missing)), 0);
+        $this->Register($prefix);
+        $this->Locked('Devices', function () use ($prefix, $missing): void {
+            $devices = $this->Devices();
+            $entities = array_diff(array_keys($missing), ['status']);
+            $devices[$prefix]['entities'] = array_values(array_unique(array_merge($devices[$prefix]['entities'], $entities)));
+            $this->WriteAttributeString('Devices', json_encode($devices, self::JSON_FLAGS));
+        });
         $this->SendToDevice($prefix, ['Event' => 'refresh']);
     }
 
@@ -318,12 +455,28 @@ class SamsungKlimaGateway extends IPSModule
             'QualityOfService' => 0,
             'Retain'           => false,
             'Topic'            => $topic,
-            'Payload'          => $payload
+            'Payload'          => mb_convert_encoding($payload, 'UTF-8', 'ISO-8859-1') // byte by byte, see Catalog::Text
         ]));
         return ['ok' => true];
     }
 
     // ------------------------------------------------------------ status and form
+
+    private function WatchServer(): void
+    {
+        $before = (int) $this->GetBuffer('Server');
+        $now = (int) IPS_GetInstance($this->InstanceID)['ConnectionID'];
+        if ($before === $now) {
+            return;
+        }
+        if ($before > 0) {
+            $this->UnregisterMessage($before, IM_CHANGESTATUS);
+        }
+        if ($now > 0) {
+            $this->RegisterMessage($now, IM_CHANGESTATUS);
+        }
+        $this->SetBuffer('Server', (string) $now);
+    }
 
     private function Watch(): void
     {
@@ -425,13 +578,20 @@ class SamsungKlimaGateway extends IPSModule
                 'Name'       => $id > 0 ? IPS_GetName($id) : $this->SuggestedName($prefix),
                 'Connection' => $this->ConnectionText($prefix),
                 'State'      => $online ? $this->StateText($read('Power'), $read('Mode')) : '–',
-                'Room'       => $online ? $this->NumberText($read('Room'), 1, ' °C') : '–',
+                'Room'       => $online ? $this->NumberText($this->ExternalRoom($id) ?? $read('Room'), 1, ' °C') : '–',
                 'Target'     => $online ? $this->NumberText($read('Target'), 0, ' °C') : '–',
                 'Power'      => $online ? $this->NumberText($read('PowerNow'), 0, ' W') : '–',
                 'Instance'   => $id > 0 ? sprintf($this->Translate('created (%d)'), $id) : $this->Translate('not yet')
             ];
         }
         return $rows;
+    }
+
+    /** Value of the own room sensor chosen in the air conditioner, null = none. */
+    private function ExternalRoom(int $id): ?string
+    {
+        $sensor = $id > 0 ? (int) IPS_GetProperty($id, 'RoomSensor') : 0;
+        return $sensor > 0 && IPS_VariableExists($sensor) ? (string) GetValue($sensor) : null;
     }
 
     private function StateText(?string $power, ?string $mode): string

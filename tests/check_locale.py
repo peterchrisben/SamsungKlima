@@ -2,7 +2,7 @@
 """Checks the locale.json of every module: each English text has a German translation (and nothing else).
 
 Texts come from Translate(…) and BoolDisplay(…) in module.php, from caption/confirm in form.json and – where they
-are used – from the constants of the catalogue. Call: python3 tests/check_locale.py
+are used – from the constants of the catalogue, PUSH_MESSAGES and the traits. Call: python3 tests/check_locale.py
 """
 import json
 import re
@@ -57,7 +57,13 @@ def walk(node, texts):
 
 errors, total = [], 0
 for module in sorted(p.parent for p in root.glob('*/module.json')):
-    texts = texts_of((module / 'module.php').read_text(encoding='utf-8'))
+    php = (module / 'module.php').read_text(encoding='utf-8')
+    texts = texts_of(php)
+    for trait in re.findall(r'^    use (SamsungKlima\w+);', php, re.M):
+        texts |= texts_of((root / 'libs' / (trait + '.php')).read_text(encoding='utf-8'))
+    push = re.search(r'const PUSH_MESSAGES\s*=\s*\[(.*?)\n    \];', php, re.S)
+    if push:  # every string of an entry, without the names of the messages
+        texts.update(t for t, arrow in re.findall(STR + r'(\s*=>)?', push.group(1)) if not arrow)
     walk(json.loads((module / 'form.json').read_text(encoding='utf-8')), texts)
     total += len(texts)
     tr = json.loads((module / 'locale.json').read_text(encoding='utf-8')).get('translations', {})
@@ -65,7 +71,7 @@ for module in sorted(p.parent for p in root.glob('*/module.json')):
         errors.append(f"{module.name}: locale.json darf nur 'de' enthalten")
     de = tr.get('de', {})
     errors += [f'{module.name}: fehlt in de: {t!r}' for t in sorted(texts) if t not in de]
-    errors += [f'{module.name}: Umlaut im englischen Text: {t!r}' for t in sorted(texts) if re.search('[äöüÄÖÜß]', t.replace('Samsung Klima Gerät', ''))]
+    errors += [f'{module.name}: Umlaut im englischen Text: {t!r}' for t in sorted(texts) if re.search('[äöüÄÖÜß]', t.replace('Samsung Klima Gerät', '').replace('{Gerät}', ''))]
     errors += [f'{module.name}: überzählig in de: {t!r}' for t in sorted(set(de) - texts)]
     errors += [f'{module.name}: Platzhalter verschieden: {t!r}' for t, g in de.items() if re.findall('%[sd%]', t) != re.findall('%[sd%]', g)]
 

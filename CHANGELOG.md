@@ -2,6 +2,22 @@
 
 ## Version 1.0
 
+### Build 2 (22.12.2026)
+
+#### Neu
+- Klimagerät: externer Raumfühler. Eine eigene Temperatur-Variable auswählen, sie erscheint als „Raumtemperatur extern“, im Überblick und in der Übersicht des Gateways. Nur Anzeige, die Solltemperatur bleibt unverändert.
+- Push-Nachrichten bei ESP offline, Fehler am Außengerät und nicht übernommenem Befehl, je Klimagerät einschaltbar (ab Werk aus) und mit eigenem Text.
+- Gateway: Ziele für Push-Nachrichten (Kachel-Visualisierung, WebFront oder Pushover) mit Test.
+- Meldung in Symcon, wenn das Außengerät einen Fehlercode meldet und wenn er wieder weg ist.
+
+#### Geändert
+- Das Gateway holt beim Verbinden und bei neuen Klimageräten die Werte, die der MQTT-Server gespeichert hat. Trocknen Komfort, Automatische Reinigung, ESPHome-Version und IP-Adresse sind damit gleich da.
+- Eine ungültige Auswahl nennt jetzt die möglichen Werte.
+
+#### Behoben
+- Umlaute in Voreinstellungen („Schnellkühlung“) wurden falsch angezeigt und gesendet.
+- Das Gateway zeigte nach dem Anlegen bis zu einer Minute „Keine Verbindung zum MQTT-Server“, obwohl es verbunden war.
+
 ### Build 1 (22.12.2026)
 
 #### Neu

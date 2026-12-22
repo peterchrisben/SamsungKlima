@@ -16,5 +16,8 @@ final class SamsungKlimaGUID
 
     public const MQTT_SERVER = '{C6D2AEB3-6E1F-4B2E-8E69-3A1A00246850}';
     public const MQTT_TX = '{043EA491-0325-4ADD-8FC2-A30C8EEB4D3F}';
+    public const WEBFRONT = '{3565B1F2-8F7B-4311-A4B6-1BF1D868F39E}';
+    /** Module "Pushover" (Store), function TUPO_SendMessage. */
+    public const PUSHOVER = '{CAA4B646-5571-4B72-8897-7A3739B25C99}';
     public const ARCHIVE = '{43192F0B-135B-4CE7-A0A7-1475603F3060}';
 }

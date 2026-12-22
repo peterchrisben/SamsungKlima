@@ -14,9 +14,14 @@ declare(strict_types=1);
 require_once __DIR__ . '/../libs/SamsungKlimaVersion.php';
 require_once __DIR__ . '/../libs/SamsungKlimaGUID.php';
 require_once __DIR__ . '/../libs/SamsungKlimaCatalog.php';
+require_once __DIR__ . '/../libs/SamsungKlimaReferences.php';
+require_once __DIR__ . '/../libs/SamsungKlimaPush.php';
 
 class SamsungKlimaDevice extends IPSModule
 {
+    use SamsungKlimaReferences;
+    use SamsungKlimaPush;
+
     private const STATUS_NO_GATEWAY = 201;
     private const STATUS_OFFLINE = 202;
     private const CHECK_MS = 60000;
@@ -25,6 +30,19 @@ class SamsungKlimaDevice extends IPSModule
     private const LAST_DATA_EVERY = 60;   // update "last data received" at most once a minute
     private const START_TOLERANCE = 120;  // seconds the calculated start of the ESP may drift
     private const JSON_FLAGS = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE;
+
+    /** Push messages: name => [switch, default title, default text, placeholders, dialog]. */
+    private const PUSH_MESSAGES = [
+        'Offline' => ['ESP offline: send as push message too', '{Gerät}: offline', '{Grund}',
+            'Placeholders: {Gerät} = name of the instance, {Grund} = what happened. At most 256 characters.',
+            'Push message when the ESP is offline'],
+        'Error' => ['Fault of the outdoor unit: send as push message too', '{Gerät}: fault', 'The outdoor unit reports the error code {Fehlercode}.',
+            'Placeholders: {Gerät} = name of the instance, {Fehlercode} = reported code. At most 256 characters.',
+            'Push message for a fault of the outdoor unit'],
+        'Command' => ['Command not taken over: send as push message too', '{Gerät}: command', '"{Wert}" was not taken over: sent {Gesendet}, reported {Gemeldet}.',
+            'Placeholders: {Gerät} = name of the instance, {Wert} = changed value, {Gesendet}, {Gemeldet}. At most 256 characters.',
+            'Push message when a command is not taken over']
+    ];
 
     /** Read once per call. */
     private ?array $data = null;
@@ -44,6 +62,10 @@ class SamsungKlimaDevice extends IPSModule
         $this->RegisterPropertyString('Mapping', '[]');       // other names in ESPHome [{Ident, Entity}]
         $this->RegisterPropertyString('Presets', SamsungKlimaCatalog::PRESET_DEFAULT);
 
+        $this->RegisterPropertyInteger('RoomSensor', 0);      // own temperature variable, only for the display
+        $this->RegisterPushProperties();
+
+        $this->RegisterAttributeInteger('LastError', 0);      // error code already reported, 0 = none
         $this->RegisterAttributeString('Signatures', '{}');   // ident => md5 of type and display, to update only on change
         $this->RegisterAttributeString('SeenPresets', '[]');  // presets the device reported and that are not in the setting
         $this->RegisterAttributeBoolean('Turbo', false);      // fan speed "Turbo" was reported at least once
@@ -65,6 +87,7 @@ class SamsungKlimaDevice extends IPSModule
         $this->RegisterMessage($this->InstanceID, FM_CONNECT);
         $this->RegisterMessage($this->InstanceID, FM_DISCONNECT);
         $this->WatchGateway();
+        $this->WatchSensor();
 
         $topic = $this->Topic();
         $this->SetReceiveDataFilter('.*"Key":"(' . ($topic === '' ? '-none-' : md5($topic) . '|all') . ')".*');
@@ -85,6 +108,11 @@ class SamsungKlimaDevice extends IPSModule
             case FM_CONNECT:
             case FM_DISCONNECT:
                 $this->ApplyChanges();
+                break;
+            case VM_UPDATE:
+                if ($SenderID === $this->RoomSensor()) {
+                    $this->StoreValue('RoomExtern');
+                }
                 break;
             case IM_CHANGESTATUS:
                 if ($SenderID === (int) $this->GetBuffer('Gateway')) {
@@ -128,6 +156,9 @@ class SamsungKlimaDevice extends IPSModule
             case 'OpenWizard':
                 $this->UpdateFormField('SetupWizard', 'visible', true);
                 return;
+        }
+        if ($this->HandlePushAction((string) $Ident, is_string($Value) ? $Value : '')) {
+            return;
         }
         if (!in_array($Ident, SamsungKlimaCatalog::CONTROLS, true)) {
             throw new Exception('Invalid ident: ' . $Ident);
@@ -200,6 +231,7 @@ class SamsungKlimaDevice extends IPSModule
         foreach (array_keys(SamsungKlimaCatalog::VALUES) as $ident) {
             $this->StoreValue($ident);
         }
+        $this->CheckErrorCode();
         $this->Check();
     }
 
@@ -217,6 +249,36 @@ class SamsungKlimaDevice extends IPSModule
             $this->RegisterMessage($now, IM_CHANGESTATUS);
         }
         $this->SetBuffer('Gateway', (string) $now);
+    }
+
+    /** Follows the own room sensor and forgets the one used before. */
+    private function WatchSensor(): void
+    {
+        $before = (int) $this->GetBuffer('Sensor');
+        $now = $this->RoomSensor();
+        if ($before !== $now) {
+            if ($before > 0) {
+                $this->UnregisterMessage($before, VM_UPDATE);
+            }
+            if ($now > 0) {
+                $this->RegisterMessage($now, VM_UPDATE);
+            }
+            $this->SetBuffer('Sensor', (string) $now);
+        }
+        $this->SyncReferences([$now]);
+    }
+
+    private function RoomSensor(): int
+    {
+        $id = $this->ReadPropertyInteger('RoomSensor');
+        return $id >= 10000 ? $id : 0;
+    }
+
+    /** Temperature of the own sensor, null = none chosen, deleted or no number. */
+    private function SensorValue(): ?float
+    {
+        $id = $this->RoomSensor();
+        return $id > 0 && IPS_VariableExists($id) ? SamsungKlimaCatalog::Number((string) GetValue($id)) : null;
     }
 
     /** Fetches the reported entities and values of this air conditioner. */
@@ -284,6 +346,9 @@ class SamsungKlimaDevice extends IPSModule
                 $this->StoreValue($ident);
                 $this->ConfirmPending($ident);
             }
+        }
+        if ($this->Source('ErrorCode') === $entity) {
+            $this->CheckErrorCode();
         }
         if (!SamsungKlimaCatalog::IsFromEsp($entity)) {
             $this->StoreLastData();
@@ -355,6 +420,8 @@ class SamsungKlimaDevice extends IPSModule
                 return $time > 0 ? $time : null;
             case 'Stale':
                 return $this->IsStale();
+            case 'RoomExtern':
+                return $this->SensorValue();
         }
         if ($raw === null || trim($raw) === '') {
             return null;
@@ -495,9 +562,9 @@ class SamsungKlimaDevice extends IPSModule
         $isSilent = $this->IsSilent();
         $isOffline = $isSilent || ($this->Data()['Values']['status'] ?? '') === 'offline';
         if ($isOffline && $before !== self::STATUS_OFFLINE) {
-            $this->LogMessage($isSilent
-                ? sprintf($this->Translate('The ESP of the air conditioner has sent nothing for more than %d minutes.'), $this->ReadPropertyInteger('StaleMinutes'))
-                : $this->Translate('The ESP of the air conditioner is offline.'), KL_WARNING);
+            $reason = $this->OfflineReason($isSilent);
+            $this->LogMessage($reason, KL_WARNING);
+            $this->PushIfEnabled('Offline', $this->PushFill(['{Grund}' => $reason]));
         } elseif (!$isOffline && $before === self::STATUS_OFFLINE) {
             $this->LogMessage($this->Translate('The ESP of the air conditioner is online again.'), KL_NOTIFY);
         }
@@ -505,6 +572,30 @@ class SamsungKlimaDevice extends IPSModule
         $this->StoreValue('Online');
         $this->StoreValue('Stale');
         $this->WarnStale($isOffline);
+    }
+
+    private function OfflineReason(bool $isSilent): string
+    {
+        return $isSilent
+            ? sprintf($this->Translate('The ESP of the air conditioner has sent nothing for more than %d minutes.'), $this->ReadPropertyInteger('StaleMinutes'))
+            : $this->Translate('The ESP of the air conditioner is offline.');
+    }
+
+    /** One warning per error code of the outdoor unit, a notice when it is gone. */
+    private function CheckErrorCode(): void
+    {
+        $code = $this->Convert('ErrorCode', $this->Raw('ErrorCode'));
+        $before = $this->ReadAttributeInteger('LastError');
+        if ($code === null || $code === $before) {
+            return;
+        }
+        $this->WriteAttributeInteger('LastError', $code);
+        if ($code === 0) {
+            $this->LogMessage(sprintf($this->Translate('The outdoor unit no longer reports a fault (before: error code %d).'), $before), KL_NOTIFY);
+            return;
+        }
+        $this->LogMessage(sprintf($this->Translate('The outdoor unit reports the error code %d.'), $code), KL_WARNING);
+        $this->PushIfEnabled('Error', $this->PushFill(['{Fehlercode}' => $code]));
     }
 
     /**
@@ -570,6 +661,9 @@ class SamsungKlimaDevice extends IPSModule
     {
         if ($ident === 'LastData') {
             return $this->DataTime() > 0;
+        }
+        if ($ident === 'RoomExtern') {
+            return $this->SensorValue() !== null;
         }
         return SamsungKlimaCatalog::VALUES[$ident][6] === [] || $this->Source($ident) !== null;
     }
@@ -651,7 +745,7 @@ class SamsungKlimaDevice extends IPSModule
     {
         $names = [];
         foreach (array_merge(explode(',', $this->ReadPropertyString('Presets')), $this->ReadJson('SeenPresets')) as $name) {
-            $name = trim((string) $name);
+            $name = trim(SamsungKlimaCatalog::Text((string) $name)); // Build 1 remembered umlauts garbled
             if ($name !== '' && mb_strtolower($name) !== 'none') {
                 $names[mb_strtolower($name)] ??= $name;
             }
@@ -797,7 +891,11 @@ class SamsungKlimaDevice extends IPSModule
                 break;
         }
         if (!isset($words[$number])) {
-            throw new Exception($this->Translate('This selection does not exist.'));
+            $choices = [];
+            foreach ($this->Texts($ident, true) as $choice => $text) {
+                $choices[] = $choice . ' = ' . $text;
+            }
+            throw new Exception(sprintf($this->Translate('This selection does not exist. Possible: %s.'), implode(', ', $choices)));
         }
         return [$words[$number], $number];
     }
@@ -834,12 +932,11 @@ class SamsungKlimaDevice extends IPSModule
             }
             unset($pending[$ident]);
             $id = @$this->GetIDForIdent($ident);
-            $this->LogMessage(sprintf(
-                $this->Translate('The air conditioner did not take over "%s": sent %s, reported %s.'),
-                $id !== false ? IPS_GetName($id) : $this->Translate(SamsungKlimaCatalog::VALUES[$ident][1]),
-                $this->FormatValue($ident, $entry['expected']),
-                $this->FormatValue($ident, $this->Convert($ident, $this->Raw($ident)))
-            ), KL_WARNING);
+            $name = $id !== false ? IPS_GetName($id) : $this->Translate(SamsungKlimaCatalog::VALUES[$ident][1]);
+            $wanted = $this->FormatValue($ident, $entry['expected']);
+            $reported = $this->FormatValue($ident, $this->Convert($ident, $this->Raw($ident)));
+            $this->LogMessage(sprintf($this->Translate('The air conditioner did not take over "%s": sent %s, reported %s.'), $name, $wanted, $reported), KL_WARNING);
+            $this->PushIfEnabled('Command', $this->PushFill(['{Wert}' => $name, '{Gesendet}' => $wanted, '{Gemeldet}' => $reported]));
         }
         $this->SavePending($pending);
     }
@@ -852,10 +949,62 @@ class SamsungKlimaDevice extends IPSModule
         }
     }
 
+    // ------------------------------------------------------------ push messages
+
+    private function PushFill(array $fill): array
+    {
+        return ['{Gerät}' => IPS_GetName($this->InstanceID)] + $fill;
+    }
+
+    /** Values for preview and test; without a real case an example. */
+    protected function PushValues(string $name): array
+    {
+        switch ($name) {
+            case 'Offline':
+                return $this->PushFill(['{Grund}' => $this->OfflineReason(false)]);
+            case 'Error':
+                return $this->PushFill(['{Fehlercode}' => $this->ReadAttributeInteger('LastError') ?: 101]);
+        }
+        return $this->PushFill([
+            '{Wert}'     => $this->Translate('Mode'),
+            '{Gesendet}' => $this->Translate('Heating'),
+            '{Gemeldet}' => $this->Translate('Cooling')
+        ]);
+    }
+
+    protected function DeliverPush(string $title, string $text): array
+    {
+        $answer = $this->Ask(['Function' => 'Push', 'Title' => $title, 'Text' => $text]);
+        if (!isset($answer['errors'], $answer['result'])) {
+            $error = $this->Translate('The Samsung Klima Gateway did not answer.');
+            return ['errors' => [$error], 'result' => $error];
+        }
+        return $answer;
+    }
+
+    private function PushTargetText(): string
+    {
+        $names = $this->Data()['PushTargets'] ?? [];
+        return $names === []
+            ? $this->Translate('No target is set in the gateway yet ("Notifications").')
+            : sprintf($this->Translate('Set the target in the gateway under "Notifications" – currently: %s.'), implode(', ', $names));
+    }
+
     // ------------------------------------------------------------ selection and form
+
+    /** Values this instance offers: the external room temperature only with a sensor. */
+    private function OfferedValues(): array
+    {
+        return array_filter(SamsungKlimaCatalog::VALUES, function (string $ident): bool {
+            return $ident !== 'RoomExtern' || $this->RoomSensor() > 0;
+        }, ARRAY_FILTER_USE_KEY);
+    }
 
     private function IsShown(string $ident): bool
     {
+        if ($ident === 'RoomExtern' && $this->RoomSensor() === 0) {
+            return false;
+        }
         if ($this->selection === null) {
             $this->selection = [];
             foreach ($this->Rows('Values') as $row) {
@@ -872,7 +1021,7 @@ class SamsungKlimaDevice extends IPSModule
     {
         $rows = [];
         $group = '';
-        foreach (SamsungKlimaCatalog::VALUES as $ident => [$valueGroup, $name, , , , $isBasic]) {
+        foreach ($this->OfferedValues() as $ident => [$valueGroup, $name, , , , $isBasic]) {
             $id = @$this->GetIDForIdent($ident);
             $rows[] = [
                 'Show'    => ['basic' => $isBasic, 'all' => true, 'none' => false][$mode] ?? $this->IsShown($ident),
@@ -937,7 +1086,10 @@ class SamsungKlimaDevice extends IPSModule
             return;
         }
         $source = $this->Source($ident);
-        if (SamsungKlimaCatalog::VALUES[$ident][6] === []) {
+        if ($ident === 'RoomExtern') {
+            $id = $this->RoomSensor();
+            $text = sprintf($this->Translate('Own sensor: %s'), $id > 0 && IPS_VariableExists($id) ? IPS_GetLocation($id) . ' (' . $id . ')' : '–');
+        } elseif (SamsungKlimaCatalog::VALUES[$ident][6] === []) {
             $text = $this->Translate('Provided by the module itself.');
         } elseif ($source === null) {
             $text = $this->Translate('Not reported by ESPHome (yet). If it has another name there, assign it under "Assignment".');
@@ -995,10 +1147,36 @@ class SamsungKlimaDevice extends IPSModule
                     if (!$hasTopic) {
                         continue 2;
                     }
-                    $created = count(array_filter(array_keys(SamsungKlimaCatalog::VALUES), function (string $ident): bool {
+                    $created = count(array_filter(array_keys($this->OfferedValues()), function (string $ident): bool {
                         return @$this->GetIDForIdent($ident) !== false;
                     }));
-                    $item['caption'] = sprintf($this->Translate('Values – %d of %d created'), $created, count(SamsungKlimaCatalog::VALUES));
+                    $item['caption'] = sprintf($this->Translate('Values – %d of %d created'), $created, count($this->OfferedValues()));
+                    break;
+                case 'SensorPanel':
+                    if (!$hasTopic) {
+                        continue 2;
+                    }
+                    $value = $this->SensorValue();
+                    $item['caption'] = sprintf($this->Translate('External room sensor – %s'), $this->RoomSensor() === 0
+                        ? $this->Translate('not used')
+                        : ($value === null ? $this->Translate('no valid value') : $this->FormatValue('RoomExtern', $value)));
+                    break;
+                case 'PushPanel':
+                    if (!$hasTopic) {
+                        continue 2;
+                    }
+                    $active = count(array_filter(array_keys(self::PUSH_MESSAGES), function (string $name): bool {
+                        return $this->ReadPropertyBoolean($name . 'Push');
+                    }));
+                    $item['caption'] = $active === 0 ? $this->Translate('Messages – none as push') : sprintf($this->Translate('Messages – %d as push'), $active);
+                    break;
+                case 'PushRowOffline':
+                case 'PushRowError':
+                case 'PushRowCommand':
+                    $item = $this->PushElements(substr($item['name'], 7));
+                    break;
+                case 'PushTargetInfo':
+                    $item['caption'] = $this->PushTargetText();
                     break;
                 case 'Values':
                     $item['values'] = $this->SelectionRows();
@@ -1077,7 +1255,12 @@ class SamsungKlimaDevice extends IPSModule
         }
         foreach (['Room' => 'Room %s', 'Target' => 'Target %s'] as $ident => $text) {
             $value = $this->Convert($ident, $this->Raw($ident));
-            if ($value !== null) {
+            $external = $ident === 'Room' ? $this->SensorValue() : null;
+            if ($external !== null) {
+                $parts[] = $value === null
+                    ? sprintf($this->Translate($text), $this->FormatValue('RoomExtern', $external))
+                    : sprintf($this->Translate('Room %s (air conditioner %s)'), $this->FormatValue('RoomExtern', $external), $this->FormatValue($ident, $value));
+            } elseif ($value !== null) {
                 $parts[] = sprintf($this->Translate($text), $this->FormatValue($ident, $value));
             }
         }

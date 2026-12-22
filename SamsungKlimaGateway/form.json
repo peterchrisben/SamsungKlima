@@ -4,6 +4,70 @@
             "type": "Label",
             "name": "Overview",
             "caption": ""
+        },
+        {
+            "type": "ExpansionPanel",
+            "name": "NotifyPanel",
+            "caption": "Notifications",
+            "items": [
+                {
+                    "type": "Label",
+                    "caption": "Where push messages of the module go. Which messages are sent as push is set in the air conditioner."
+                },
+                {
+                    "type": "RowLayout",
+                    "valign": "bottom",
+                    "items": [
+                        {
+                            "type": "SelectInstance",
+                            "name": "PushVisu1",
+                            "caption": "Target (visualization or Pushover)",
+                            "width": "320px",
+                            "onChange": "IPS_RequestAction($id, 'TargetKind', json_encode(['PushVisu1Kind', $PushVisu1]));"
+                        },
+                        {
+                            "type": "Label",
+                            "name": "PushVisu1Kind",
+                            "caption": "",
+                            "italic": true
+                        },
+                        {
+                            "type": "Button",
+                            "caption": "Send test push",
+                            "onClick": "IPS_RequestAction($id, 'TargetTest', json_encode([$PushVisu1, $PushVisu2]));"
+                        }
+                    ]
+                },
+                {
+                    "type": "RowLayout",
+                    "valign": "bottom",
+                    "items": [
+                        {
+                            "type": "SelectInstance",
+                            "name": "PushVisu2",
+                            "caption": "Further target (optional)",
+                            "width": "320px",
+                            "onChange": "IPS_RequestAction($id, 'TargetKind', json_encode(['PushVisu2Kind', $PushVisu2]));"
+                        },
+                        {
+                            "type": "Label",
+                            "name": "PushVisu2Kind",
+                            "caption": "",
+                            "italic": true
+                        }
+                    ]
+                },
+                {
+                    "type": "Label",
+                    "caption": "Choose a tile visualization, WebFront or Pushover instance. With a visualization the message goes to all devices with \"Receive notifications\", with Pushover to the devices of the Pushover account.",
+                    "italic": true
+                },
+                {
+                    "type": "Label",
+                    "name": "PushResult",
+                    "caption": ""
+                }
+            ]
         }
     ],
     "actions": [

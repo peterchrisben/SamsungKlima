@@ -1,0 +1,42 @@
+{
+    "elements": [],
+    "actions": [
+        {
+            "type": "Label",
+            "name": "Overview",
+            "caption": ""
+        },
+        {
+            "type": "Configurator",
+            "name": "Devices",
+            "caption": "Air conditioners",
+            "rowCount": 10,
+            "add": false,
+            "delete": true,
+            "columns": [
+                {
+                    "caption": "Name",
+                    "name": "name",
+                    "width": "auto"
+                },
+                {
+                    "caption": "MQTT prefix",
+                    "name": "topic",
+                    "width": "320px"
+                },
+                {
+                    "caption": "Connection",
+                    "name": "connection",
+                    "width": "120px"
+                }
+            ],
+            "values": []
+        },
+        {
+            "type": "Label",
+            "name": "Hint",
+            "caption": "An air conditioner is missing? It appears as soon as it sends climate values – at the latest when it is switched on. Or create an instance \"Samsung Klima Gerät\" by hand.",
+            "italic": true
+        }
+    ]
+}

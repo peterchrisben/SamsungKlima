@@ -1,0 +1,14 @@
+{
+    "translations": {
+        "de": {
+            "Air conditioners": "Klimageräte",
+            "Air conditioners found: %d, created: %d.": "Klimageräte gefunden: %d, angelegt: %d.",
+            "An air conditioner is missing? It appears as soon as it sends climate values – at the latest when it is switched on. Or create an instance \"Samsung Klima Gerät\" by hand.": "Fehlt ein Klimagerät? Es erscheint, sobald es Klima-Werte sendet – spätestens beim Einschalten. Oder eine Instanz „Samsung Klima Gerät“ von Hand anlegen.",
+            "Connection": "Verbindung",
+            "MQTT prefix": "MQTT-Präfix",
+            "Name": "Name",
+            "No air conditioner found yet.": "Noch kein Klimagerät gefunden.",
+            "No connection to the Samsung Klima Gateway – check the gateway at the top (\"Change gateway\").": "Keine Verbindung zum Samsung Klima Gateway – oben über „Gateway ändern“ prüfen."
+        }
+    }
+}

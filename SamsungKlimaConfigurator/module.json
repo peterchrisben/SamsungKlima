@@ -1,0 +1,18 @@
+{
+    "id": "{684F0C7B-2555-4058-972A-2F67F763EE12}",
+    "name": "Samsung Klima Configurator",
+    "type": 4,
+    "vendor": "Samsung",
+    "aliases": [
+        "Samsung Klima Konfigurator"
+    ],
+    "parentRequirements": [
+        "{B00840DD-9D93-4431-BA09-90DC5817CA6A}"
+    ],
+    "childRequirements": [],
+    "implemented": [
+        "{A2418DEA-F3E1-4287-95B9-9438061B410E}"
+    ],
+    "prefix": "SKLIMAC",
+    "url": "https://github.com/peterchrisben/SamsungKlima"
+}

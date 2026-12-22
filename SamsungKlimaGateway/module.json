@@ -1,0 +1,21 @@
+{
+    "id": "{DCAB97AB-3773-4363-9388-0275E35EFFF9}",
+    "name": "Samsung Klima Gateway",
+    "type": 2,
+    "vendor": "Samsung",
+    "aliases": [
+        "Samsung Klima Gateway"
+    ],
+    "parentRequirements": [
+        "{043EA491-0325-4ADD-8FC2-A30C8EEB4D3F}"
+    ],
+    "childRequirements": [
+        "{A2418DEA-F3E1-4287-95B9-9438061B410E}"
+    ],
+    "implemented": [
+        "{7F7632D9-FA40-4F38-8DEA-C83CD4325A32}",
+        "{B00840DD-9D93-4431-BA09-90DC5817CA6A}"
+    ],
+    "prefix": "SKLIMA",
+    "url": "https://github.com/peterchrisben/SamsungKlima"
+}

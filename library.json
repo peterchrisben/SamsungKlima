@@ -1,0 +1,12 @@
+{
+    "id": "{5455D2AA-B331-4A0C-A175-5210F7B195BC}",
+    "author": "Peter Chrisben",
+    "name": "Samsung Klima",
+    "url": "https://github.com/peterchrisben/SamsungKlima",
+    "compatibility": {
+        "version": "9.1"
+    },
+    "version": "1.0",
+    "build": 1,
+    "date": 1797897600
+}

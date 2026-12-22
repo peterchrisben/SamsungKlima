@@ -1,0 +1,1119 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * Samsung Klima – Symcon module for Samsung air conditioners with an ESP32 (ESPHome) at the F1/F2 bus
+ * Copyright (c) 2026 Peter Chrisben – CC BY-NC-SA 4.0
+ *
+ * Air conditioner ("Samsung Klima Gerät"): one instance per air conditioner at the Samsung Klima Gateway.
+ * Creates the values ticked in its list directly below itself and sends changes to the gateway. A variable
+ * always shows what the air conditioner reports, never what was only sent.
+ */
+
+require_once __DIR__ . '/../libs/SamsungKlimaVersion.php';
+require_once __DIR__ . '/../libs/SamsungKlimaGUID.php';
+require_once __DIR__ . '/../libs/SamsungKlimaCatalog.php';
+
+class SamsungKlimaDevice extends IPSModule
+{
+    private const STATUS_NO_GATEWAY = 201;
+    private const STATUS_OFFLINE = 202;
+    private const CHECK_MS = 60000;
+    private const VERIFY_MS = 5000;
+    private const VERIFY_AFTER = 20;      // seconds until a command must show up in the reported values
+    private const LAST_DATA_EVERY = 60;   // update "last data received" at most once a minute
+    private const START_TOLERANCE = 120;  // seconds the calculated start of the ESP may drift
+    private const JSON_FLAGS = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE;
+
+    /** Read once per call. */
+    private ?array $data = null;
+    private ?array $selection = null;
+    private ?array $mapping = null;
+    private ?int $archive = null;
+
+    public function Create()
+    {
+        parent::Create();
+        $this->ConnectParent(SamsungKlimaGUID::GATEWAY);
+
+        $this->RegisterPropertyString('Topic', '');           // MQTT prefix ("topic_prefix" in ESPHome)
+        $this->RegisterPropertyInteger('StaleMinutes', 30);   // measurements count as outdated after, 0 = never
+        $this->RegisterPropertyBoolean('AllowControl', false);
+        $this->RegisterPropertyString('Values', '[]');        // selection [{Show, Ident}]
+        $this->RegisterPropertyString('Mapping', '[]');       // other names in ESPHome [{Ident, Entity}]
+        $this->RegisterPropertyString('Presets', SamsungKlimaCatalog::PRESET_DEFAULT);
+
+        $this->RegisterAttributeString('Signatures', '{}');   // ident => md5 of type and display, to update only on change
+        $this->RegisterAttributeString('SeenPresets', '[]');  // presets the device reported and that are not in the setting
+        $this->RegisterAttributeBoolean('Turbo', false);      // fan speed "Turbo" was reported at least once
+        $this->RegisterAttributeBoolean('FanMedium', false);  // this ESPHome says "medium" instead of "middle"
+        $this->RegisterAttributeBoolean('StaleWarned', false);
+
+        $this->RegisterTimer('Check', 0, 'IPS_RequestAction($_IPS[\'TARGET\'], \'Check\', \'\');');
+        $this->RegisterTimer('Verify', 0, 'IPS_RequestAction($_IPS[\'TARGET\'], \'Verify\', \'\');');
+    }
+
+    public function ApplyChanges()
+    {
+        parent::ApplyChanges();
+        $this->data = null;
+        $this->selection = null;
+        $this->mapping = null;
+        $this->RegisterMessage(0, IPS_KERNELSTARTED);
+        // Created by the configurator, the instance is often connected to the gateway only after ApplyChanges
+        $this->RegisterMessage($this->InstanceID, FM_CONNECT);
+        $this->RegisterMessage($this->InstanceID, FM_DISCONNECT);
+        $this->WatchGateway();
+
+        $topic = $this->Topic();
+        $this->SetReceiveDataFilter('.*"Key":"(' . ($topic === '' ? '-none-' : md5($topic) . '|all') . ')".*');
+        if (IPS_GetKernelRunlevel() !== KR_READY) {
+            return;
+        }
+        if ($this->GetBuffer('Started') === '') {
+            $this->SetBuffer('Started', (string) time());
+        }
+        $this->SetTimerInterval('Check', $topic === '' ? 0 : self::CHECK_MS);
+        $this->Activate();
+    }
+
+    public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
+    {
+        switch ($Message) {
+            case IPS_KERNELSTARTED:
+            case FM_CONNECT:
+            case FM_DISCONNECT:
+                $this->ApplyChanges();
+                break;
+            case IM_CHANGESTATUS:
+                if ($SenderID === (int) $this->GetBuffer('Gateway')) {
+                    $this->Activate();
+                }
+                break;
+        }
+    }
+
+    /** Values and notices of the gateway. */
+    public function ReceiveData($JSONString)
+    {
+        $data = json_decode($JSONString, true);
+        $topic = $this->Topic();
+        if (!is_array($data) || $topic === '' || !in_array($data['Key'] ?? '', [md5($topic), 'all'], true)) {
+            return '';
+        }
+        if (($data['Event'] ?? '') === 'value' && $this->GetBuffer('Data') !== '') {
+            $this->HandleValue((string) ($data['Entity'] ?? ''), (string) ($data['Value'] ?? ''));
+        } else {
+            $this->Activate();
+        }
+        return '';
+    }
+
+    public function RequestAction($Ident, $Value)
+    {
+        switch ($Ident) {
+            case 'Check':
+                $this->Check();
+                return;
+            case 'Verify':
+                $this->VerifyPending();
+                return;
+            case 'Select':
+                $this->UpdateFormField('Values', 'values', json_encode($this->SelectionRows((string) $Value), self::JSON_FLAGS));
+                return;
+            case 'Details':
+                $this->ShowDetails((string) $Value);
+                return;
+            case 'OpenWizard':
+                $this->UpdateFormField('SetupWizard', 'visible', true);
+                return;
+        }
+        if (!in_array($Ident, SamsungKlimaCatalog::CONTROLS, true)) {
+            throw new Exception('Invalid ident: ' . $Ident);
+        }
+        $this->Control((string) $Ident, $Value);
+    }
+
+    public function GetConfigurationForm()
+    {
+        if ($this->Topic() !== '') {
+            $this->Refresh();
+        }
+        $form = json_decode((string) file_get_contents(__DIR__ . '/form.json'), true);
+        $form['elements'] = $this->FillForm($form['elements']);
+        $form['actions'] = $this->FillForm($form['actions']);
+        return json_encode(SamsungKlimaVersion::Append($form), self::JSON_FLAGS);
+    }
+
+    // ------------------------------------------------------------ setup assistant (instances created by hand)
+
+    /** Page "air conditioner": empty text = go on, else the text of the problem. */
+    public function WizardCheck(string $Found, string $Manual): string
+    {
+        $topic = $this->WizardTopic($Found, $Manual);
+        if ($topic === '') {
+            return $this->Translate('Please select an air conditioner or enter its MQTT prefix.');
+        }
+        if (preg_match('/[#+"]/', $topic)) {
+            return $this->Translate('The MQTT prefix must not contain # + or quotation marks.');
+        }
+        foreach (IPS_GetInstanceListByModuleID(SamsungKlimaGUID::DEVICE) as $id) {
+            if ($id !== $this->InstanceID && trim(trim((string) IPS_GetProperty($id, 'Topic')), '/') === $topic) {
+                return sprintf($this->Translate('This air conditioner is already created: "%s" (%d).'), IPS_GetName($id), $id);
+            }
+        }
+        return '';
+    }
+
+    /** Puts the prefix into the form; saved with "Apply changes". */
+    public function WizardApply(string $Found, string $Manual): void
+    {
+        $this->UpdateFormField('Topic', 'value', $this->WizardTopic($Found, $Manual));
+    }
+
+    public function WizardRevert(): void
+    {
+        $this->UpdateFormField('Topic', 'value', $this->ReadPropertyString('Topic'));
+    }
+
+    private function WizardTopic(string $found, string $manual): string
+    {
+        $manual = trim(trim($manual), '/');
+        return $manual !== '' ? $manual : trim(trim($found), '/');
+    }
+
+    // ------------------------------------------------------------ data of the gateway
+
+    private function Activate(): void
+    {
+        if ($this->Topic() === '') {
+            $this->SetStatusIfChanged(104);
+            return;
+        }
+        if (!$this->Refresh()) {
+            $this->SetStatusIfChanged(self::STATUS_NO_GATEWAY);
+            return;
+        }
+        $this->NoteSpecials();
+        $this->MaintainValues();
+        foreach (array_keys(SamsungKlimaCatalog::VALUES) as $ident) {
+            $this->StoreValue($ident);
+        }
+        $this->Check();
+    }
+
+    private function WatchGateway(): void
+    {
+        $before = (int) $this->GetBuffer('Gateway');
+        $now = (int) IPS_GetInstance($this->InstanceID)['ConnectionID'];
+        if ($before === $now) {
+            return;
+        }
+        if ($before > 0) {
+            $this->UnregisterMessage($before, IM_CHANGESTATUS);
+        }
+        if ($now > 0) {
+            $this->RegisterMessage($now, IM_CHANGESTATUS);
+        }
+        $this->SetBuffer('Gateway', (string) $now);
+    }
+
+    /** Fetches the reported entities and values of this air conditioner. */
+    private function Refresh(): bool
+    {
+        $data = $this->Ask(['Function' => 'Data', 'Topic' => $this->Topic()]);
+        if (!isset($data['Entities'], $data['Values'])) {
+            return false;
+        }
+        $this->data = $data;
+        $this->SetBuffer('Data', json_encode($data, self::JSON_FLAGS));
+        return true;
+    }
+
+    /** Request to the gateway; null without an answer. */
+    private function Ask(array $request): ?array
+    {
+        if (!$this->HasActiveParent()) {
+            return null;
+        }
+        $raw = @$this->SendDataToParent(json_encode(['DataID' => SamsungKlimaGUID::TO_GATEWAY] + $request, self::JSON_FLAGS));
+        $answer = is_string($raw) ? json_decode($raw, true) : null;
+        return is_array($answer) ? $answer : null;
+    }
+
+    private function Data(): array
+    {
+        if ($this->data === null) {
+            $data = json_decode($this->GetBuffer('Data'), true);
+            $this->data = is_array($data) ? $data : ['Entities' => [], 'Values' => []];
+        }
+        return $this->data;
+    }
+
+    private function HandleValue(string $entity, string $value): void
+    {
+        $key = 'SamsungKlima' . $this->InstanceID . '_Data';
+        $entered = IPS_SemaphoreEnter($key, 2000);
+        try {
+            $this->data = null; // another message may have changed the buffer meanwhile
+            $data = $this->Data();
+            $data['Values'][$entity] = $value;
+            $data['Values'][SamsungKlimaCatalog::ANY_TIME] = time();
+            if (!SamsungKlimaCatalog::IsFromEsp($entity)) {
+                $data['Values'][SamsungKlimaCatalog::DATA_TIME] = time();
+            }
+            $this->data = $data;
+            $this->SetBuffer('Data', json_encode($data, self::JSON_FLAGS));
+        } finally {
+            if ($entered) {
+                IPS_SemaphoreLeave($key);
+            }
+        }
+
+        if ($entity === 'status') {
+            $this->Check();
+            return;
+        }
+        if ($this->NoteSpecials()) {
+            $this->MaintainValues(); // a new preset or "Turbo" extends the selection list
+        }
+        foreach (array_keys(SamsungKlimaCatalog::VALUES) as $ident) {
+            // Dry comfort decides whether the preset text still counts
+            if ($this->Source($ident) === $entity || ($ident === 'Preset' && $this->Source('DryComfort') === $entity)) {
+                $this->StoreValue($ident);
+                $this->ConfirmPending($ident);
+            }
+        }
+        if (!SamsungKlimaCatalog::IsFromEsp($entity)) {
+            $this->StoreLastData();
+        }
+        if ($this->GetStatus() !== 102 || $this->IsStaleShown()) {
+            $this->Check();
+        }
+    }
+
+    /** Remembers presets and the fan speed "Turbo" when they are reported for the first time. */
+    private function NoteSpecials(): bool
+    {
+        $changed = false;
+        $preset = trim((string) $this->Raw('Preset'));
+        if ($preset !== '' && mb_strtolower($preset) !== 'none' && !isset($this->PresetNumbers()[mb_strtolower($preset)])) {
+            $seen = $this->ReadJson('SeenPresets');
+            $seen[] = $preset;
+            $this->WriteAttributeString('SeenPresets', json_encode($seen, self::JSON_FLAGS));
+            $changed = true;
+        }
+        $fan = strtolower((string) $this->Raw('Fan'));
+        if (in_array($fan, ['medium', 'middle'], true) && $this->ReadAttributeBoolean('FanMedium') !== ($fan === 'medium')) {
+            $this->WriteAttributeBoolean('FanMedium', $fan === 'medium');
+        }
+        if ($fan === 'turbo' && !$this->ReadAttributeBoolean('Turbo')) {
+            $this->WriteAttributeBoolean('Turbo', true);
+            $changed = true;
+        }
+        return $changed;
+    }
+
+    /** Entity a value comes from, null = not reported. */
+    private function Source(string $ident): ?string
+    {
+        return SamsungKlimaCatalog::Resolve($ident, $this->Data()['Entities'], $this->Mapping());
+    }
+
+    private function Raw(string $ident): ?string
+    {
+        $source = $this->Source($ident);
+        $value = $source === null ? null : ($this->Data()['Values'][$source] ?? null);
+        return $value === null ? null : (string) $value;
+    }
+
+    /** Assignments of the user: ident => entity. */
+    private function Mapping(): array
+    {
+        if ($this->mapping === null) {
+            $this->mapping = [];
+            foreach ($this->Rows('Mapping') as $row) {
+                if (($row['Entity'] ?? '') !== '' && isset($row['Ident'])) {
+                    $this->mapping[(string) $row['Ident']] = (string) $row['Entity'];
+                }
+            }
+        }
+        return $this->mapping;
+    }
+
+    // ------------------------------------------------------------ values
+
+    /** Value for the variable; null = nothing (valid) reported, the variable stays as it is. */
+    private function Convert(string $ident, ?string $raw)
+    {
+        switch ($ident) {
+            case 'Online':
+                return $this->IsOnline();
+            case 'LastData':
+                $time = $this->DataTime();
+                return $time > 0 ? $time : null;
+            case 'Stale':
+                return $this->IsStale();
+        }
+        if ($raw === null || trim($raw) === '') {
+            return null;
+        }
+        $word = mb_strtolower(trim($raw));
+        switch ($ident) {
+            case 'Power':
+                if ($this->IsClimateMode($ident)) {
+                    return $word !== 'off';
+                }
+                return ['on' => true, 'off' => false][$word] ?? null;
+            case 'DryComfort':
+            case 'Clean':
+                return ['on' => true, 'off' => false][$word] ?? null;
+            case 'Mode':
+                return SamsungKlimaCatalog::MODE_WORDS[$word] ?? null; // "off" of the climate entity is no mode
+            case 'Fan':
+                return SamsungKlimaCatalog::FAN_WORDS[$word] ?? null;
+            case 'Swing':
+                return SamsungKlimaCatalog::SWING_WORDS[$word] ?? null;
+            case 'Preset':
+                // Dry comfort and presets share one setting of the air conditioner; ESPHome then keeps the old preset text
+                if ($word === 'none' || strtolower((string) $this->Raw('DryComfort')) === 'on') {
+                    return 0;
+                }
+                return $this->PresetNumbers()[$word] ?? null;
+            case 'Started':
+                $uptime = SamsungKlimaCatalog::Number($raw);
+                return $uptime === null ? null : time() - (int) $uptime;
+            case 'Version':
+                return $this->VersionText($raw);
+            case 'OutdoorHeat':
+                return isset(SamsungKlimaCatalog::MODE_WORDS[$word]) ? $this->Translate(SamsungKlimaCatalog::MODES[SamsungKlimaCatalog::MODE_WORDS[$word]]) : trim($raw);
+        }
+        switch (SamsungKlimaCatalog::VALUES[$ident][2]) {
+            case VARIABLETYPE_FLOAT:
+                return SamsungKlimaCatalog::Number($raw);
+            case VARIABLETYPE_INTEGER:
+                $number = SamsungKlimaCatalog::Number($raw);
+                return $number === null ? null : (int) round($number);
+        }
+        return trim($raw);
+    }
+
+    /** "2026.8.2 (config hash 0x58739a0f, built 2026-09-01 14:57:57 +0200)" → "2026.8.2 (gebaut 01.09.2026 14:57)". */
+    private function VersionText(string $raw): string
+    {
+        if (preg_match('/^(\S+).*?built (\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/', trim($raw), $m)) {
+            return sprintf($this->Translate('%s (built %s)'), $m[1], $m[4] . '.' . $m[3] . '.' . $m[2] . ' ' . $m[5]);
+        }
+        return trim($raw);
+    }
+
+    private function StoreValue(string $ident): void
+    {
+        $id = @$this->GetIDForIdent($ident);
+        if ($id === false) {
+            return;
+        }
+        $value = $this->Convert($ident, $this->Raw($ident));
+        if ($value === null) {
+            return;
+        }
+        $isFirst = IPS_GetVariable($id)['VariableUpdated'] === 0;
+        $now = $this->GetValue($ident);
+        if ($ident === 'Started' && !$isFirst && abs((int) $now - $value) <= self::START_TOLERANCE) {
+            return; // the same start, only calculated a little differently
+        }
+        if ($isFirst || $now !== $value) {
+            $this->SetValue($ident, $value);
+        }
+    }
+
+    private function StoreLastData(): void
+    {
+        if (@$this->GetIDForIdent('LastData') === false) {
+            $this->MaintainValues(); // created with the first data, so that it never shows 1970
+        }
+        if (@$this->GetIDForIdent('LastData') !== false && $this->DataTime() - (int) $this->GetValue('LastData') >= self::LAST_DATA_EVERY) {
+            $this->StoreValue('LastData');
+        }
+    }
+
+    // ------------------------------------------------------------ connection and outdated values
+
+    /** Time of the last value of the air conditioner itself, 0 = none since the start of Symcon. */
+    private function DataTime(): int
+    {
+        return (int) ($this->Data()['Values'][SamsungKlimaCatalog::DATA_TIME] ?? 0);
+    }
+
+    private function IsOnline(): bool
+    {
+        $values = $this->Data()['Values'];
+        return $values !== [] && ($values['status'] ?? 'online') !== 'offline' && !$this->IsSilent();
+    }
+
+    /**
+     * No message at all, although this ESP reports itself regularly (uptime, WiFi signal): "online" is only sent
+     * when it connects and says nothing about hours later.
+     */
+    private function IsSilent(): bool
+    {
+        $reportsItself = array_filter($this->Data()['Entities'], [SamsungKlimaCatalog::class, 'IsFromEsp']) !== [];
+        return $reportsItself && $this->IsTooOld((int) ($this->Data()['Values'][SamsungKlimaCatalog::ANY_TIME] ?? 0));
+    }
+
+    private function IsStale(): bool
+    {
+        return $this->IsTooOld($this->DataTime());
+    }
+
+    /** Older than the setting; without any message the start of the instance counts. */
+    private function IsTooOld(int $time): bool
+    {
+        $minutes = $this->ReadPropertyInteger('StaleMinutes');
+        $since = $time > 0 ? $time : (int) $this->GetBuffer('Started');
+        return $minutes > 0 && $since > 0 && time() - $since > $minutes * 60;
+    }
+
+    private function IsStaleShown(): bool
+    {
+        return $this->ReadAttributeBoolean('StaleWarned') || (@$this->GetIDForIdent('Stale') !== false && $this->GetValue('Stale') === true);
+    }
+
+    /** Every minute and on every change of the connection. */
+    private function Check(): void
+    {
+        if ($this->Topic() === '') {
+            $this->SetStatusIfChanged(104);
+            return;
+        }
+        if (!$this->HasActiveParent()) {
+            $this->SetStatusIfChanged(self::STATUS_NO_GATEWAY);
+            return;
+        }
+        $before = $this->GetStatus();
+        $isSilent = $this->IsSilent();
+        $isOffline = $isSilent || ($this->Data()['Values']['status'] ?? '') === 'offline';
+        if ($isOffline && $before !== self::STATUS_OFFLINE) {
+            $this->LogMessage($isSilent
+                ? sprintf($this->Translate('The ESP of the air conditioner has sent nothing for more than %d minutes.'), $this->ReadPropertyInteger('StaleMinutes'))
+                : $this->Translate('The ESP of the air conditioner is offline.'), KL_WARNING);
+        } elseif (!$isOffline && $before === self::STATUS_OFFLINE) {
+            $this->LogMessage($this->Translate('The ESP of the air conditioner is online again.'), KL_NOTIFY);
+        }
+        $this->SetStatusIfChanged($isOffline ? self::STATUS_OFFLINE : 102);
+        $this->StoreValue('Online');
+        $this->StoreValue('Stale');
+        $this->WarnStale($isOffline);
+    }
+
+    /**
+     * Warning only while the air conditioner is on: after switching off its bus can fall asleep, then old values
+     * are normal. Offline has its own warning.
+     */
+    private function WarnStale(bool $isOffline): void
+    {
+        $isWarned = $this->ReadAttributeBoolean('StaleWarned');
+        $isStale = $this->IsStale();
+        if ($isStale && !$isWarned && !$isOffline && $this->Convert('Power', $this->Raw('Power')) === true) {
+            $this->WriteAttributeBoolean('StaleWarned', true);
+            $this->LogMessage(sprintf($this->Translate('The ESP is online, but there have been no values of the air conditioner for more than %d minutes.'), $this->ReadPropertyInteger('StaleMinutes')), KL_WARNING);
+        } elseif (!$isStale && $isWarned) {
+            $this->WriteAttributeBoolean('StaleWarned', false);
+            $this->LogMessage($this->Translate('The air conditioner sends values again.'), KL_NOTIFY);
+        }
+    }
+
+    // ------------------------------------------------------------ variables
+
+    /** Creates, updates or removes the variables according to the selection. */
+    private function MaintainValues(): void
+    {
+        $signatures = $this->ReadJson('Signatures');
+        $before = $signatures;
+        foreach (SamsungKlimaCatalog::VALUES as $ident => [, $name, $type, , $position]) {
+            $id = @$this->GetIDForIdent($ident);
+            if (!$this->IsShown($ident)) {
+                if ($id !== false && !$this->IsArchived($ident)) {
+                    $this->UnregisterVariable($ident);
+                    unset($signatures[$ident]);
+                }
+                continue;
+            }
+            if ($id === false && !$this->IsAvailable($ident)) {
+                continue; // appears as soon as it is reported
+            }
+            $isWritable = $this->IsWritable($ident);
+            $display = $this->Display($ident, $isWritable);
+            $signature = md5((string) json_encode([$display, $isWritable], self::JSON_FLAGS));
+            if ($id !== false && ($signatures[$ident] ?? '') === $signature) {
+                continue;
+            }
+            // An existing variable keeps the name and position the user gave it
+            $name = $id !== false ? IPS_GetName($id) : $this->Translate($name);
+            $position = $id !== false ? (int) IPS_GetObject($id)['ObjectPosition'] : $position;
+            $this->MaintainVariable($ident, $name, $type, $display, $position, true);
+            if ($isWritable) {
+                $this->EnableAction($ident);
+            } else {
+                $this->DisableAction($ident);
+            }
+            $signatures[$ident] = $signature;
+            $this->StoreValue($ident);
+        }
+        if ($signatures !== $before) {
+            $this->WriteAttributeString('Signatures', json_encode($signatures));
+        }
+    }
+
+    private function IsAvailable(string $ident): bool
+    {
+        if ($ident === 'LastData') {
+            return $this->DataTime() > 0;
+        }
+        return SamsungKlimaCatalog::VALUES[$ident][6] === [] || $this->Source($ident) !== null;
+    }
+
+    private function IsWritable(string $ident): bool
+    {
+        return $this->ReadPropertyBoolean('AllowControl') && in_array($ident, SamsungKlimaCatalog::CONTROLS, true);
+    }
+
+    private function Display(string $ident, bool $isWritable): array
+    {
+        $value = static function (string $suffix, int $digits): array {
+            return ['PRESENTATION' => VARIABLE_PRESENTATION_VALUE_PRESENTATION, 'SUFFIX' => $suffix, 'DIGITS' => $digits];
+        };
+        switch (SamsungKlimaCatalog::VALUES[$ident][3]) {
+            case 'onoff':
+                return $isWritable ? ['PRESENTATION' => VARIABLE_PRESENTATION_SWITCH] : $this->BoolDisplay('Off', 'On');
+            case 'yesno':
+                return $this->BoolDisplay('No', 'Yes');
+            case 'online':
+                return $this->BoolDisplay('Offline', 'Online');
+            case 'mode':
+            case 'fan':
+            case 'swing':
+            case 'preset':
+                $texts = $this->Texts($ident, $isWritable);
+                return $isWritable ? $this->Enumeration($texts) : $this->TextIntervals($texts);
+            case 'target':
+                return $isWritable ? [
+                    'PRESENTATION' => VARIABLE_PRESENTATION_SLIDER,
+                    'MIN'          => (float) SamsungKlimaCatalog::TARGET_MIN,
+                    'MAX'          => (float) SamsungKlimaCatalog::TARGET_MAX,
+                    'STEP_SIZE'    => 1,
+                    'DIGITS'       => 0,
+                    'SUFFIX'       => ' °C',
+                    'USAGE_TYPE'   => 0
+                ] : $value(' °C', 0);
+            case 'temp':
+                return $value(' °C', 1);
+            case 'humidity':
+                return $value(' %', 0);
+            case 'watt':
+                return $value(' W', 0);
+            case 'kwh':
+                return $value(' kWh', 3);
+            case 'ampere':
+                return $value(' A', 2);
+            case 'volt':
+                return $value(' V', 0);
+            case 'dbm':
+                return $value(' dBm', 0);
+            case 'time':
+                return ['PRESENTATION' => VARIABLE_PRESENTATION_DATE_TIME, 'DATE' => 1, 'MONTH_TEXT' => false, 'DAY_OF_THE_WEEK' => false, 'TIME' => 1];
+        }
+        return ['PRESENTATION' => VARIABLE_PRESENTATION_VALUE_PRESENTATION];
+    }
+
+    /** Number => text of the values with a selection. */
+    private function Texts(string $ident, bool $isWritable = false): array
+    {
+        $texts = ['Mode' => SamsungKlimaCatalog::MODES, 'Fan' => SamsungKlimaCatalog::FANS, 'Swing' => SamsungKlimaCatalog::SWINGS][$ident] ?? null;
+        if ($texts === null) {
+            $texts = [0 => $this->Translate('None')];
+            foreach ($this->PresetNames() as $name) {
+                $texts[$this->PresetNumbers()[mb_strtolower($name)]] ??= $name;
+            }
+            return $texts;
+        }
+        if ($ident === 'Fan' && $isWritable && !$this->ReadAttributeBoolean('Turbo')) {
+            unset($texts[4]); // not every air conditioner accepts Turbo – offered once it was reported
+        }
+        return array_map(function (string $text): string {
+            return $this->Translate($text);
+        }, $texts);
+    }
+
+    /** Presets of the setting and those reported additionally, as written in ESPHome. */
+    private function PresetNames(): array
+    {
+        $names = [];
+        foreach (array_merge(explode(',', $this->ReadPropertyString('Presets')), $this->ReadJson('SeenPresets')) as $name) {
+            $name = trim((string) $name);
+            if ($name !== '' && mb_strtolower($name) !== 'none') {
+                $names[mb_strtolower($name)] ??= $name;
+            }
+        }
+        return array_values($names);
+    }
+
+    /** Preset in lower case => number of the variable. */
+    private function PresetNumbers(): array
+    {
+        $numbers = [];
+        $own = SamsungKlimaCatalog::PRESET_OWN;
+        foreach ($this->PresetNames() as $name) {
+            $key = mb_strtolower($name);
+            $numbers[$key] = SamsungKlimaCatalog::PRESET_NUMBERS[$key] ?? $own++;
+        }
+        return $numbers;
+    }
+
+    private function BoolDisplay(string $false, string $true): array
+    {
+        $options = [];
+        foreach ([[false, $false], [true, $true]] as [$value, $caption]) {
+            $options[] = [
+                'Value' => $value, 'Caption' => $this->Translate($caption),
+                'IconActive' => false, 'IconValue' => '',
+                'ColorActive' => false, 'ColorValue' => -1
+            ];
+        }
+        return ['PRESENTATION' => VARIABLE_PRESENTATION_VALUE_PRESENTATION, 'OPTIONS' => json_encode($options, JSON_UNESCAPED_UNICODE)];
+    }
+
+    /** Integer with action: selection. */
+    private function Enumeration(array $texts): array
+    {
+        $options = [];
+        foreach ($texts as $value => $text) {
+            $options[] = ['Value' => $value, 'Caption' => $text, 'IconActive' => false, 'IconValue' => '', 'Color' => -1];
+        }
+        return ['PRESENTATION' => VARIABLE_PRESENTATION_ENUMERATION, 'OPTIONS' => json_encode($options, JSON_UNESCAPED_UNICODE)];
+    }
+
+    /** Integer without action: one interval with a fixed text per value. */
+    private function TextIntervals(array $texts): array
+    {
+        $intervals = [];
+        foreach ($texts as $value => $text) {
+            $intervals[] = [
+                'IntervalMinValue' => $value, 'IntervalMaxValue' => $value,
+                'ConstantActive' => true, 'ConstantValue' => $text,
+                'ConversionFactor' => 1,
+                'PrefixActive' => false, 'PrefixValue' => '', 'SuffixActive' => false, 'SuffixValue' => '',
+                'DigitsActive' => false, 'DigitsValue' => 0,
+                'IconActive' => false, 'IconValue' => '',
+                'ColorActive' => false, 'ColorValue' => -1
+            ];
+        }
+        return ['PRESENTATION' => VARIABLE_PRESENTATION_VALUE_PRESENTATION, 'INTERVALS_ACTIVE' => true, 'INTERVALS' => json_encode($intervals, JSON_UNESCAPED_UNICODE)];
+    }
+
+    private function IsArchived(string $ident): bool
+    {
+        $id = @$this->GetIDForIdent($ident);
+        if ($id === false) {
+            return false;
+        }
+        if ($this->archive === null) {
+            $this->archive = IPS_GetInstanceListByModuleID(SamsungKlimaGUID::ARCHIVE)[0] ?? 0;
+        }
+        return $this->archive > 0 && AC_GetLoggingStatus($this->archive, $id);
+    }
+
+    // ------------------------------------------------------------ control
+
+    private function Control(string $ident, $value): void
+    {
+        if (!$this->ReadPropertyBoolean('AllowControl')) {
+            throw new Exception($this->Translate('Control is not allowed. Switch on "Allow control" in the instance first.'));
+        }
+        $path = $this->Source($ident);
+        if ($path === null) {
+            throw new Exception($this->Translate('The air conditioner does not report this value, so it cannot be changed.'));
+        }
+        [$payload, $expected] = $this->Command($ident, $value);
+        $answer = $this->Ask(['Function' => 'Write', 'Topic' => $this->Topic(), 'Path' => $path, 'Payload' => $payload]);
+        if ($answer === null) {
+            throw new Exception($this->Translate('The Samsung Klima Gateway did not answer.'));
+        }
+        if (isset($answer['error'])) {
+            throw new Exception((string) $answer['error']);
+        }
+        if ($this->Convert($ident, $this->Raw($ident)) === $expected) {
+            return; // already so – the air conditioner need not report it again
+        }
+        $pending = $this->Pending();
+        $pending[$ident] = ['expected' => $expected, 'time' => time()];
+        $this->SetBuffer('Pending', json_encode($pending));
+        $this->SetTimerInterval('Verify', self::VERIFY_MS);
+    }
+
+    /** [text for ESPHome, value expected back]. */
+    private function Command(string $ident, $value): array
+    {
+        switch ($ident) {
+            case 'Power':
+                $isOn = (bool) $value;
+                if (!$this->IsClimateMode($ident)) {
+                    return [$isOn ? 'ON' : 'OFF', $isOn];
+                }
+                // Only the climate entity: switching on means choosing a mode
+                $mode = @$this->GetIDForIdent('Mode') !== false ? (int) $this->GetValue('Mode') : 0;
+                return [$isOn ? SamsungKlimaCatalog::MODE_CLIMATE[$mode] ?? 'auto' : 'off', $isOn];
+            case 'DryComfort':
+            case 'Clean':
+                return [(bool) $value ? 'ON' : 'OFF', (bool) $value];
+            case 'Target':
+                $target = (int) round((float) $value);
+                if ($target < SamsungKlimaCatalog::TARGET_MIN || $target > SamsungKlimaCatalog::TARGET_MAX) {
+                    throw new Exception(sprintf($this->Translate('The target temperature must be between %d and %d °C.'), SamsungKlimaCatalog::TARGET_MIN, SamsungKlimaCatalog::TARGET_MAX));
+                }
+                return [(string) $target, (float) $target];
+        }
+        $number = (int) $value;
+        $words = [];
+        switch ($ident) {
+            case 'Mode':
+                $words = $this->IsClimateMode($ident) ? SamsungKlimaCatalog::MODE_CLIMATE : SamsungKlimaCatalog::MODE_SELECT;
+                break;
+            case 'Fan':
+                $words = SamsungKlimaCatalog::FAN_COMMANDS;
+                if ($this->ReadAttributeBoolean('FanMedium')) {
+                    $words[2] = 'medium';
+                }
+                break;
+            case 'Swing':
+                $words = SamsungKlimaCatalog::SWING_COMMANDS;
+                break;
+            case 'Preset':
+                $words = [0 => 'none'];
+                foreach ($this->PresetNames() as $name) {
+                    $words[$this->PresetNumbers()[mb_strtolower($name)]] ??= $name;
+                }
+                break;
+        }
+        if (!isset($words[$number])) {
+            throw new Exception($this->Translate('This selection does not exist.'));
+        }
+        return [$words[$number], $number];
+    }
+
+    /** The value comes from the mode of the climate entity (no own switch or select in ESPHome). */
+    private function IsClimateMode(string $ident): bool
+    {
+        $source = (string) $this->Source($ident);
+        return strncmp($source, 'climate/', 8) === 0 && str_ends_with($source, '/mode');
+    }
+
+    private function Pending(): array
+    {
+        $pending = json_decode($this->GetBuffer('Pending'), true);
+        return is_array($pending) ? $pending : [];
+    }
+
+    private function ConfirmPending(string $ident): void
+    {
+        $pending = $this->Pending();
+        // Not strict: JSON turns 22.0 into 22
+        if (isset($pending[$ident]) && $this->Convert($ident, $this->Raw($ident)) == $pending[$ident]['expected']) {
+            unset($pending[$ident]);
+            $this->SavePending($pending);
+        }
+    }
+
+    private function VerifyPending(): void
+    {
+        $pending = $this->Pending();
+        foreach ($pending as $ident => $entry) {
+            if (time() - (int) $entry['time'] < self::VERIFY_AFTER) {
+                continue;
+            }
+            unset($pending[$ident]);
+            $id = @$this->GetIDForIdent($ident);
+            $this->LogMessage(sprintf(
+                $this->Translate('The air conditioner did not take over "%s": sent %s, reported %s.'),
+                $id !== false ? IPS_GetName($id) : $this->Translate(SamsungKlimaCatalog::VALUES[$ident][1]),
+                $this->FormatValue($ident, $entry['expected']),
+                $this->FormatValue($ident, $this->Convert($ident, $this->Raw($ident)))
+            ), KL_WARNING);
+        }
+        $this->SavePending($pending);
+    }
+
+    private function SavePending(array $pending): void
+    {
+        $this->SetBuffer('Pending', json_encode($pending));
+        if ($pending === []) {
+            $this->SetTimerInterval('Verify', 0);
+        }
+    }
+
+    // ------------------------------------------------------------ selection and form
+
+    private function IsShown(string $ident): bool
+    {
+        if ($this->selection === null) {
+            $this->selection = [];
+            foreach ($this->Rows('Values') as $row) {
+                if (isset($row['Ident'])) {
+                    $this->selection[(string) $row['Ident']] = (bool) ($row['Show'] ?? false);
+                }
+            }
+        }
+        return $this->selection[$ident] ?? SamsungKlimaCatalog::VALUES[$ident][5];
+    }
+
+    /** Rows of the value list; mode "basic", "all" or "none" for the buttons, else the saved selection. */
+    private function SelectionRows(string $mode = ''): array
+    {
+        $rows = [];
+        $group = '';
+        foreach (SamsungKlimaCatalog::VALUES as $ident => [$valueGroup, $name, , , , $isBasic]) {
+            $id = @$this->GetIDForIdent($ident);
+            $rows[] = [
+                'Show'    => ['basic' => $isBasic, 'all' => true, 'none' => false][$mode] ?? $this->IsShown($ident),
+                'Group'   => $valueGroup === $group ? '' : $this->Translate($valueGroup),
+                'Name'    => $id !== false ? IPS_GetName($id) : $this->Translate($name),
+                'Value'   => $this->IsAvailable($ident) ? $this->FormatValue($ident, $this->Convert($ident, $this->Raw($ident))) : $this->Translate('– not reported'),
+                'Access'  => in_array($ident, SamsungKlimaCatalog::CONTROLS, true) ? $this->Translate('yes') : '–',
+                'Archive' => $this->IsArchived($ident) ? $this->Translate('archived – stays') : '–',
+                'Ident'   => $ident
+            ];
+            $group = $valueGroup;
+        }
+        return $rows;
+    }
+
+    private function FormatValue(string $ident, $value): string
+    {
+        if ($value === null) {
+            return '–';
+        }
+        $number = function (float $value, int $digits, string $unit): string {
+            return number_format($value, $digits, $this->Translate('.'), '') . $unit;
+        };
+        switch (SamsungKlimaCatalog::VALUES[$ident][3]) {
+            case 'onoff':
+                return $value ? $this->Translate('On') : $this->Translate('Off');
+            case 'yesno':
+                return $value ? $this->Translate('Yes') : $this->Translate('No');
+            case 'online':
+                return $value ? $this->Translate('Online') : $this->Translate('Offline');
+            case 'mode':
+            case 'fan':
+            case 'swing':
+            case 'preset':
+                return $this->Texts($ident)[$value] ?? (string) $value;
+            case 'target':
+                return $number((float) $value, 0, ' °C');
+            case 'temp':
+                return $number((float) $value, 1, ' °C');
+            case 'humidity':
+                return $number((float) $value, 0, ' %');
+            case 'watt':
+                return $number((float) $value, 0, ' W');
+            case 'kwh':
+                return $number((float) $value, 3, ' kWh');
+            case 'ampere':
+                return $number((float) $value, 2, ' A');
+            case 'volt':
+                return $number((float) $value, 0, ' V');
+            case 'dbm':
+                return $value . ' dBm';
+            case 'time':
+                return date('d.m.Y H:i', (int) $value);
+        }
+        return (string) $value;
+    }
+
+    /** Line under the list: where the value comes from and what was reported (List "onSelectionChanged", Symcon 9.1). */
+    private function ShowDetails(string $ident): void
+    {
+        if (!isset(SamsungKlimaCatalog::VALUES[$ident])) {
+            return;
+        }
+        $source = $this->Source($ident);
+        if (SamsungKlimaCatalog::VALUES[$ident][6] === []) {
+            $text = $this->Translate('Provided by the module itself.');
+        } elseif ($source === null) {
+            $text = $this->Translate('Not reported by ESPHome (yet). If it has another name there, assign it under "Assignment".');
+        } else {
+            $text = sprintf($this->Translate('Topic %s  ·  reported: %s'), $this->Topic() . '/' . $source . '/state', $this->Raw($ident) ?? '–');
+        }
+        $this->UpdateFormField('Details', 'caption', $text);
+    }
+
+    private function MappingRows(): array
+    {
+        $rows = [];
+        foreach (SamsungKlimaCatalog::VALUES as $ident => [, $name, , , , , $sources]) {
+            if ($sources !== []) {
+                $rows[] = [
+                    'Name'     => $this->Translate($name),
+                    'Detected' => $this->Source($ident) ?? $this->Translate('not found'),
+                    'Entity'   => $this->Mapping()[$ident] ?? '',
+                    'Ident'    => $ident
+                ];
+            }
+        }
+        return $rows;
+    }
+
+    private function MissingCount(): int
+    {
+        return count(array_filter(SamsungKlimaCatalog::VALUES, function (array $value, string $ident): bool {
+            return $value[6] !== [] && $this->Source($ident) === null;
+        }, ARRAY_FILTER_USE_BOTH));
+    }
+
+    private function FillForm(array $items): array
+    {
+        $hasTopic = $this->Topic() !== '';
+        $result = [];
+        foreach ($items as $item) {
+            if (isset($item['items'])) {
+                $item['items'] = $this->FillForm($item['items']);
+            }
+            switch ($item['name'] ?? '') {
+                case 'Overview':
+                    $item['caption'] = $this->OverviewText();
+                    break;
+                case 'ConnectionPanel':
+                    $item['expanded'] = !$hasTopic;
+                    $item['caption'] = $hasTopic ? sprintf($this->Translate('Connection – %s'), $this->Topic()) : $this->Translate('Connection');
+                    break;
+                case 'StartSetup':
+                    if ($hasTopic) {
+                        continue 2;
+                    }
+                    break;
+                case 'ValuesPanel':
+                    if (!$hasTopic) {
+                        continue 2;
+                    }
+                    $created = count(array_filter(array_keys(SamsungKlimaCatalog::VALUES), function (string $ident): bool {
+                        return @$this->GetIDForIdent($ident) !== false;
+                    }));
+                    $item['caption'] = sprintf($this->Translate('Values – %d of %d created'), $created, count(SamsungKlimaCatalog::VALUES));
+                    break;
+                case 'Values':
+                    $item['values'] = $this->SelectionRows();
+                    break;
+                case 'MappingPanel':
+                    if (!$hasTopic) {
+                        continue 2;
+                    }
+                    $missing = $this->MissingCount();
+                    $item['caption'] = $missing === 0 ? $this->Translate('Assignment – everything recognised') : sprintf($this->Translate('Assignment – %d values not found'), $missing);
+                    break;
+                case 'Mapping':
+                    $item['values'] = $this->MappingRows();
+                    foreach ($item['columns'] as &$column) {
+                        if ($column['name'] === 'Entity') {
+                            $column['edit']['options'] = $this->EntityOptions();
+                        }
+                    }
+                    unset($column);
+                    break;
+                case 'SetupWizard':
+                    $item['visible'] = !$hasTopic;
+                    $item['popup']['pages'][0]['items'] = $this->FillForm($item['popup']['pages'][0]['items']);
+                    break;
+                case 'WizardFound':
+                    $item['options'] = $hasTopic ? [] : $this->FoundOptions();
+                    $item['value'] = '';
+                    break;
+            }
+            $result[] = $item;
+        }
+        return $result;
+    }
+
+    private function EntityOptions(): array
+    {
+        $entities = array_unique(array_merge($this->Data()['Entities'], array_values($this->Mapping())));
+        sort($entities);
+        $options = [['caption' => $this->Translate('– automatic –'), 'value' => '']];
+        foreach ($entities as $entity) {
+            $options[] = ['caption' => $entity, 'value' => $entity];
+        }
+        return $options;
+    }
+
+    /** Air conditioners the gateway found, for the setup assistant. */
+    private function FoundOptions(): array
+    {
+        $options = [['caption' => $this->Translate('– please select –'), 'value' => '']];
+        foreach ($this->Ask(['Function' => 'Devices']) ?? [] as $device) {
+            $options[] = ['caption' => ($device['Name'] ?? '') . ' (' . ($device['Topic'] ?? '') . ')', 'value' => (string) ($device['Topic'] ?? '')];
+        }
+        return $options;
+    }
+
+    private function OverviewText(): string
+    {
+        if ($this->Topic() === '') {
+            return $this->Translate('Not set up yet – select the air conditioner or enter its MQTT prefix.');
+        }
+        if (!$this->HasActiveParent()) {
+            return '● ' . $this->Translate('No connection to the Samsung Klima Gateway – check the gateway at the top ("Change gateway").');
+        }
+        $values = $this->Data()['Values'];
+        if ($values === []) {
+            return '● ' . $this->Translate('No message of this air conditioner yet – check the MQTT prefix and whether the ESP is on.');
+        }
+        if (!$this->IsOnline()) {
+            return '● ' . $this->Translate('The ESP of the air conditioner is offline.');
+        }
+        $parts = ['● ' . $this->Translate('Connected')];
+        $power = $this->Convert('Power', $this->Raw('Power'));
+        if ($power !== null) {
+            $mode = $this->Convert('Mode', $this->Raw('Mode'));
+            $parts[] = $power === false ? $this->Translate('Off') : ($mode === null ? $this->Translate('On') : $this->FormatValue('Mode', $mode));
+        }
+        foreach (['Room' => 'Room %s', 'Target' => 'Target %s'] as $ident => $text) {
+            $value = $this->Convert($ident, $this->Raw($ident));
+            if ($value !== null) {
+                $parts[] = sprintf($this->Translate($text), $this->FormatValue($ident, $value));
+            }
+        }
+        if ($this->DataTime() > 0) {
+            $parts[] = sprintf($this->Translate('last data %s'), date(date('Ymd') === date('Ymd', $this->DataTime()) ? 'H:i' : 'd.m. H:i', $this->DataTime()));
+        }
+        if ($this->IsStale()) {
+            $parts[] = $this->Translate('measurements outdated');
+        }
+        return implode('  ·  ', $parts);
+    }
+
+    // ------------------------------------------------------------ helpers
+
+    private function Topic(): string
+    {
+        return trim(trim($this->ReadPropertyString('Topic')), '/');
+    }
+
+    /** Rows of a list property. */
+    private function Rows(string $property): array
+    {
+        $rows = json_decode($this->ReadPropertyString($property), true);
+        return is_array($rows) ? array_filter($rows, 'is_array') : [];
+    }
+
+    private function ReadJson(string $attribute): array
+    {
+        $value = json_decode($this->ReadAttributeString($attribute), true);
+        return is_array($value) ? $value : [];
+    }
+
+    private function SetStatusIfChanged(int $status): void
+    {
+        if ($this->GetStatus() !== $status) {
+            $this->SetStatus($status);
+        }
+    }
+}

@@ -1,0 +1,43 @@
+{
+    "translations": {
+        "de": {
+            "%d air conditioners found": "%d Klimageräte gefunden",
+            "%d online": "%d online",
+            ".": ",",
+            "1 air conditioner found": "1 Klimagerät gefunden",
+            "Air conditioner": "Klimagerät",
+            "Air conditioner %s": "Klima %s",
+            "Air conditioners are created in the configurator – the list below is only an overview.": "Klimageräte legt man im Konfigurator an, die Liste unten ist nur eine Übersicht.",
+            "Auto": "Auto",
+            "Configurator created (%d).": "Konfigurator angelegt (%d).",
+            "Connected": "Verbunden",
+            "Connected – waiting for messages of an air conditioner. In ESPHome the MQTT server of Symcon must be entered as broker.": "Verbunden – warte auf Meldungen eines Klimageräts. In ESPHome muss der MQTT-Server von Symcon als Broker eingetragen sein.",
+            "Connection": "Verbindung",
+            "Cooling": "Kühlen",
+            "Create configurator": "Konfigurator anlegen",
+            "Create the instance \"Samsung Klima Konfigurator\" at this gateway? Symcon puts it under \"Konfigurator Instanzen\".": "Instanz „Samsung Klima Konfigurator“ an diesem Gateway anlegen? Symcon legt sie unter „Konfigurator Instanzen“ ab.",
+            "Drying": "Entfeuchten",
+            "Fan only": "Lüften",
+            "Heating": "Heizen",
+            "Instance": "Instanz",
+            "No connection to the MQTT server": "Keine Verbindung zum MQTT-Server",
+            "No connection to the MQTT server – check the MQTT server at the top (\"Change gateway\").": "Keine Verbindung zum MQTT-Server – oben über „Gateway ändern“ prüfen.",
+            "Off": "Aus",
+            "Offline": "Offline",
+            "Online": "Online",
+            "Open configurator": "Konfigurator öffnen",
+            "Overview of the air conditioners": "Übersicht der Klimageräte",
+            "Power": "Leistung",
+            "Room": "Raum",
+            "Samsung Klima Configurator": "Samsung Klima Konfigurator",
+            "State": "Zustand",
+            "Target": "Soll",
+            "The ESP of the air conditioner is offline.": "Der ESP des Klimageräts ist offline.",
+            "The MQTT server is not active.": "Der MQTT-Server ist nicht aktiv.",
+            "This value cannot be changed.": "Dieser Wert lässt sich nicht ändern.",
+            "created (%d)": "angelegt (%d)",
+            "last message %s": "letzte Meldung %s",
+            "not yet": "noch nicht"
+        }
+    }
+}

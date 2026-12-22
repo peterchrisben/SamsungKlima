@@ -1,0 +1,18 @@
+{
+    "id": "{86669E00-BF34-4503-A359-022F15FA0262}",
+    "name": "Samsung Klima Device",
+    "type": 3,
+    "vendor": "Samsung",
+    "aliases": [
+        "Samsung Klima Gerät"
+    ],
+    "parentRequirements": [
+        "{B00840DD-9D93-4431-BA09-90DC5817CA6A}"
+    ],
+    "childRequirements": [],
+    "implemented": [
+        "{A2418DEA-F3E1-4287-95B9-9438061B410E}"
+    ],
+    "prefix": "SKLIMAD",
+    "url": "https://github.com/peterchrisben/SamsungKlima"
+}

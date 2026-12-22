@@ -1,0 +1,281 @@
+{
+    "elements": [
+        {
+            "type": "Label",
+            "caption": "",
+            "name": "Overview"
+        },
+        {
+            "type": "ExpansionPanel",
+            "name": "ConnectionPanel",
+            "caption": "Connection",
+            "items": [
+                {
+                    "type": "ValidationTextBox",
+                    "name": "Topic",
+                    "caption": "MQTT prefix",
+                    "width": "420px"
+                },
+                {
+                    "type": "Label",
+                    "caption": "\"topic_prefix\" from the ESPHome configuration of this air conditioner, e.g. samsung/klima/eg/wohnzimmer. The configurator enters it by itself.",
+                    "italic": true
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "StaleMinutes",
+                    "caption": "Measurements outdated after (minutes)",
+                    "minimum": 0,
+                    "maximum": 1440,
+                    "width": "320px"
+                },
+                {
+                    "type": "Label",
+                    "caption": "0 = never. Only values of the air conditioner count, not the ones of the ESP. A warning appears in the messages only while the air conditioner is on – after switching off, the bus of some units falls asleep. If the ESP itself is silent for that long too, it counts as offline.",
+                    "italic": true
+                }
+            ]
+        },
+        {
+            "type": "CheckBox",
+            "name": "AllowControl",
+            "caption": "Allow control (switch the air conditioner from Symcon)"
+        },
+        {
+            "type": "Label",
+            "caption": "A change only counts when the air conditioner confirms it. Otherwise a warning appears in the messages.",
+            "italic": true
+        },
+        {
+            "type": "ExpansionPanel",
+            "name": "ValuesPanel",
+            "caption": "Values",
+            "expanded": true,
+            "items": [
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "Button",
+                            "caption": "Basic selection",
+                            "onClick": "IPS_RequestAction($id, 'Select', 'basic');"
+                        },
+                        {
+                            "type": "Button",
+                            "caption": "All",
+                            "onClick": "IPS_RequestAction($id, 'Select', 'all');"
+                        },
+                        {
+                            "type": "Button",
+                            "caption": "None",
+                            "onClick": "IPS_RequestAction($id, 'Select', 'none');"
+                        }
+                    ]
+                },
+                {
+                    "type": "List",
+                    "name": "Values",
+                    "caption": "",
+                    "rowCount": 15,
+                    "add": false,
+                    "delete": false,
+                    "loadValuesFromConfiguration": false,
+                    "onSelectionChanged": "IPS_RequestAction($id, 'Details', $Values['Ident']);",
+                    "columns": [
+                        {
+                            "caption": "Create",
+                            "name": "Show",
+                            "width": "90px",
+                            "edit": {
+                                "type": "CheckBox"
+                            }
+                        },
+                        {
+                            "caption": "Area",
+                            "name": "Group",
+                            "width": "130px"
+                        },
+                        {
+                            "caption": "Name",
+                            "name": "Name",
+                            "width": "auto"
+                        },
+                        {
+                            "caption": "Value",
+                            "name": "Value",
+                            "width": "230px"
+                        },
+                        {
+                            "caption": "Changeable",
+                            "name": "Access",
+                            "width": "120px"
+                        },
+                        {
+                            "caption": "Archive",
+                            "name": "Archive",
+                            "width": "180px"
+                        },
+                        {
+                            "caption": "Ident",
+                            "name": "Ident",
+                            "width": "100px",
+                            "visible": false,
+                            "save": true
+                        }
+                    ],
+                    "values": []
+                },
+                {
+                    "type": "Label",
+                    "caption": "Click a value to see where it comes from.",
+                    "name": "Details",
+                    "italic": true
+                },
+                {
+                    "type": "Label",
+                    "caption": "Preset and \"Dry comfort\" exclude each other: switching one on ends the other.",
+                    "italic": true
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "name": "MappingPanel",
+            "caption": "Assignment",
+            "items": [
+                {
+                    "type": "Label",
+                    "caption": "Only needed if the values have other names in your ESPHome configuration. Values your ESPHome does not provide stay \"not found\".",
+                    "italic": true
+                },
+                {
+                    "type": "List",
+                    "name": "Mapping",
+                    "caption": "",
+                    "rowCount": 10,
+                    "add": false,
+                    "delete": false,
+                    "loadValuesFromConfiguration": false,
+                    "columns": [
+                        {
+                            "caption": "Value in the module",
+                            "name": "Name",
+                            "width": "260px"
+                        },
+                        {
+                            "caption": "Recognised",
+                            "name": "Detected",
+                            "width": "auto"
+                        },
+                        {
+                            "caption": "Other name in ESPHome",
+                            "name": "Entity",
+                            "width": "360px",
+                            "edit": {
+                                "type": "Select",
+                                "options": []
+                            }
+                        },
+                        {
+                            "caption": "Ident",
+                            "name": "Ident",
+                            "width": "100px",
+                            "visible": false,
+                            "save": true
+                        }
+                    ],
+                    "values": []
+                },
+                {
+                    "type": "ValidationTextBox",
+                    "name": "Presets",
+                    "caption": "Presets (as in ESPHome)",
+                    "width": "620px"
+                },
+                {
+                    "type": "Label",
+                    "caption": "Separated by commas, spelled as in ESPHome. Presets reported additionally are added by the module.",
+                    "italic": true
+                }
+            ]
+        }
+    ],
+    "actions": [
+        {
+            "type": "PopupAlert",
+            "name": "SetupWizard",
+            "visible": false,
+            "popup": {
+                "caption": "Set up Samsung Klima",
+                "closeCaption": "Cancel",
+                "pages": [
+                    {
+                        "name": "device",
+                        "caption": "Air conditioner",
+                        "items": [
+                            {
+                                "type": "Label",
+                                "caption": "Which air conditioner should this instance show?"
+                            },
+                            {
+                                "type": "Select",
+                                "name": "WizardFound",
+                                "caption": "Air conditioners found",
+                                "width": "600px",
+                                "options": []
+                            },
+                            {
+                                "type": "Label",
+                                "caption": "Not in the list? Then enter the MQTT prefix from the ESPHome configuration (\"topic_prefix\")."
+                            },
+                            {
+                                "type": "ValidationTextBox",
+                                "name": "WizardManual",
+                                "caption": "MQTT prefix",
+                                "width": "600px"
+                            }
+                        ],
+                        "validate": "return SKLIMAD_WizardCheck($id, $WizardFound ?? '', $WizardManual ?? '');",
+                        "onConfirm": "SKLIMAD_WizardApply($id, $WizardFound ?? '', $WizardManual ?? '');",
+                        "onUndo": "SKLIMAD_WizardRevert($id);",
+                        "nextPage": "done"
+                    },
+                    {
+                        "name": "done",
+                        "caption": "Almost done",
+                        "items": [
+                            {
+                                "type": "Label",
+                                "caption": "Last step: click \"Apply changes\" at the bottom of the instance. Then the values appear."
+                            }
+                        ],
+                        "nextPage": -1
+                    }
+                ]
+            }
+        },
+        {
+            "type": "Button",
+            "caption": "Start setup",
+            "onClick": "IPS_RequestAction($id, 'OpenWizard', '');",
+            "name": "StartSetup"
+        }
+    ],
+    "status": [
+        {
+            "code": 104,
+            "icon": "inactive",
+            "caption": "No air conditioner selected"
+        },
+        {
+            "code": 201,
+            "icon": "error",
+            "caption": "No connection to the Samsung Klima Gateway"
+        },
+        {
+            "code": 202,
+            "icon": "error",
+            "caption": "The ESP of the air conditioner is offline."
+        }
+    ]
+}

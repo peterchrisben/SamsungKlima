@@ -1,0 +1,106 @@
+# Samsung Klima
+
+Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 am Gerätebus F1/F2. Der ESP läuft mit **ESPHome** und schickt alle Werte per MQTT an Symcon – lokal, ohne Samsung-Cloud und ohne SmartThings-Abo.
+
+**Aktuelle Version:** 1.0 (Build 1)
+
+## Inhalt
+
+1. [Funktionsumfang](#1-funktionsumfang)
+2. [Voraussetzungen](#2-voraussetzungen)
+3. [Einrichtung](#3-einrichtung)
+4. [Werte](#4-werte)
+5. [Steuern](#5-steuern)
+6. [Andere Namen in ESPHome](#6-andere-namen-in-esphome)
+7. [PHP-Befehle](#7-php-befehle)
+8. [Fehlersuche](#8-fehlersuche)
+9. [Lizenz und Markenhinweis](#9-lizenz-und-markenhinweis)
+
+## 1. Funktionsumfang
+
+| Instanz | Hängt an | Aufgabe |
+|---|---|---|
+| **Samsung Klima Gateway** | MQTT-Server | findet die Klimageräte, zeigt eine Übersicht, verteilt Werte und Befehle |
+| **Samsung Klima Konfigurator** | Gateway | listet die gefundenen Klimageräte und legt sie an |
+| **Samsung Klima Gerät** | Gateway | ein Klimagerät: Werteliste, Steuerung, Variablen direkt darunter |
+
+- Kein Abfragen: Der ESP sendet von selbst.
+- Bis zu 27 Werte je Klimagerät, einzeln wählbar. Archivierte Variablen bleiben auch ohne Haken erhalten.
+- Steuern nach Freigabe: Ein/Aus, Betriebsart, Solltemperatur, Lüfterstufe, Lamellen, Voreinstellung (WindFree, Eco …), Trocknen Komfort, automatische Reinigung.
+- Erkennt, wenn vom Klimagerät oder vom ESP nichts mehr kommt.
+
+## 2. Voraussetzungen
+
+- Symcon ab 9.1 mit einer MQTT-Server-Instanz
+- Samsung-Klimagerät mit NASA-Protokoll am Bus F1/F2
+- je Bus ein ESP32 mit RS485 (z. B. M5Stack ATOM Lite mit ATOMIC RS485 Base) und ESPHome mit der Komponente [esphome_samsung_hvac_bus](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus)
+- in ESPHome `mqtt:` mit Symcon als Broker und einem eigenen `topic_prefix` je Gerät
+
+Entwickelt nach der Schnittstelle von AR70F09C1AWNEU und AR70F18C1AWNEU mit ESPHome 2026.8.2.
+
+**Achtung:** Am Klemmblock des Klimageräts liegen 230 V an. Vor dem Öffnen die Sicherung abschalten; im Zweifel den Einbau einer Fachkraft überlassen.
+
+## 3. Einrichtung
+
+1. Instanz **Samsung Klima Gateway** anlegen, als Gateway den MQTT-Server wählen.
+2. Im Gateway **Konfigurator anlegen** drücken, danach **Konfigurator öffnen**.
+3. Klimageräte markieren und erstellen. Den Ort wählt man oben unter „Erstelle neue Instanzen in“.
+
+Ein Klimagerät erscheint, sobald es Klima-Werte sendet. Den Namen schlägt das Modul aus dem Präfix vor (`samsung/klima/eg/wohnzimmer` → „Klima EG Wohnzimmer“). Geräte ohne Instanz, die sich sieben Tage nicht melden, verschwinden wieder aus der Liste.
+
+Von Hand geht es auch: Instanz **Samsung Klima Gerät** anlegen, der Assistent fragt nach dem Klimagerät oder dem MQTT-Präfix.
+
+## 4. Werte
+
+| Bereich | Werte (fett = ab Werk angelegt) |
+|---|---|
+| Bedienung | **Ein/Aus, Betriebsart, Solltemperatur, Lüfterstufe, Lamellen, Voreinstellung, Trocknen Komfort, Automatische Reinigung** |
+| Messwerte | **Raumtemperatur, Luftfeuchtigkeit, Außentemperatur**, Verdampfer Eintritt, Verdampfer Austritt |
+| Energie | **Momentanleistung, Energieverbrauch**, Stromstärke, Spannung |
+| Gerät | **Verbindung, Letzter Datenempfang, Messwerte veraltet, Fehlercode Außengerät**, Außengerät Betrieb, Außengerät Heizen/Kühlen, ESP gestartet am, ESPHome-Version, IP-Adresse des ESP, WLAN-Signal |
+
+Eine Variable entsteht erst, wenn das Klimagerät den Wert meldet. Codes wie der Fehlercode und der Betrieb des Außengeräts werden so angezeigt, wie sie kommen.
+
+**Veraltete Werte:** Kommt länger als eingestellt (30 Minuten) kein Wert vom Klimagerät, steht „Messwerte veraltet“ auf Ja. Eine Warnung in den Meldungen gibt es nur, solange das Klimagerät an ist. Meldet sich auch der ESP selbst so lange nicht, gilt er als offline – auch wenn sein letzter Status „online“ war.
+
+## 5. Steuern
+
+„Steuerung freigeben“ einschalten und übernehmen. Eine Variable ändert sich erst, wenn das Klimagerät den neuen Wert zurückmeldet. Bleibt das 20 Sekunden aus, steht eine Warnung in den Meldungen.
+
+- **Ein/Aus und Betriebsart sind getrennt:** Die Betriebsart lässt sich auch im ausgeschalteten Zustand wählen und schaltet nicht ein.
+- **Voreinstellung und Trocknen Komfort** schließen sich aus.
+- Welche Voreinstellung in welcher Betriebsart geht, entscheidet das Klimagerät. Das Modul sperrt nichts.
+- „Turbo“ als Lüfterstufe wird erst angeboten, wenn das Klimagerät sie einmal gemeldet hat.
+
+Zahlen der Variablen für Skripte:
+
+| Variable | Werte |
+|---|---|
+| Betriebsart | 0 Auto, 1 Kühlen, 2 Entfeuchten, 3 Lüften, 4 Heizen |
+| Lüfterstufe | 0 Auto, 1 Niedrig, 2 Mittel, 3 Hoch, 4 Turbo |
+| Lamellen | 0 Aus, 1 Vertikal, 2 Horizontal, 3 Beide |
+| Voreinstellung | 0 Keine, 1 Sleep, 2 Leise, 3 Schnellkühlung, 6 LongReach, 7 Eco, 9 WindFree, ab 100 eigene Namen |
+
+## 6. Andere Namen in ESPHome
+
+Die Namen der Werte legt jeder in ESPHome selbst fest. Das Modul kennt die üblichen deutschen und englischen Namen. Alles andere wählt man im Klimagerät unter **Zuordnung** aus der Liste der gemeldeten Werte aus. Die Voreinstellungen stehen dort so, wie sie in ESPHome heißen.
+
+Ein `select` für die Betriebsart, ein `number` für die Solltemperatur und ein `switch` für Ein/Aus sind empfehlenswert. Fehlen sie, nutzt das Modul die Klima-Entität.
+
+## 7. PHP-Befehle
+
+Werte ändern: `RequestAction($VariablenID, $Wert);`
+
+`SKLIMA_CreateConfigurator(int $InstanzID): int` – legt den Konfigurator am Gateway an und liefert seine ID.
+
+## 8. Fehlersuche
+
+- **Kein Klimagerät gefunden:** Broker-Adresse, Benutzer und Passwort in ESPHome prüfen. Im Debug des Gateways erscheinen die Meldungen erkannter Geräte.
+- **Wert fehlt:** In der Liste steht „nicht gemeldet“ → unter „Zuordnung“ nachsehen.
+- **Update angekommen?** Ganz unten in jedem Formular steht die installierte Version.
+
+## 9. Lizenz und Markenhinweis
+
+CC BY-NC-SA 4.0, siehe [LICENSE](LICENSE). Autor: Peter Chrisben.
+
+Samsung, WindFree und SmartThings sind Marken ihres jeweiligen Inhabers, ebenso ESPHome. Samsung Klima ist ein privates Projekt und steht in keiner Verbindung zum Hersteller oder zum ESPHome-Projekt.

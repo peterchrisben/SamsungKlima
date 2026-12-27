@@ -65,6 +65,17 @@
             "italic": true
         },
         {
+            "type": "CheckBox",
+            "name": "PresetsOfMode",
+            "caption": "Offer only presets that go with the mode"
+        },
+        {
+            "type": "Label",
+            "name": "PresetsOfModeInfo",
+            "caption": "Cooling: all · Heating: all except WindFree · Drying and fan only: only WindFree · Auto: none. Switch off if your model can do more.",
+            "italic": true
+        },
+        {
             "type": "ExpansionPanel",
             "name": "ValuesPanel",
             "caption": "Values",
@@ -152,6 +163,30 @@
                 {
                     "type": "Label",
                     "caption": "Preset and \"Dry comfort\" exclude each other: switching one on ends the other.",
+                    "italic": true
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "name": "ArchivePanel",
+            "caption": "Archive",
+            "items": [
+                {
+                    "type": "Label",
+                    "name": "ArchiveLine",
+                    "caption": ""
+                },
+                {
+                    "type": "Button",
+                    "name": "ArchiveButton",
+                    "caption": "Archive needed variables",
+                    "confirm": "",
+                    "onClick": "IPS_RequestAction($id, 'Archive', '');"
+                },
+                {
+                    "type": "Label",
+                    "caption": "The module stores nothing itself. All evaluations come from the archive of Symcon.",
                     "italic": true
                 }
             ]

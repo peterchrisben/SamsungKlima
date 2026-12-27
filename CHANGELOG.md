@@ -2,6 +2,24 @@
 
 ## Version 1.0
 
+### Build 3 (27.12.2026)
+
+#### Neu
+- Betriebszustand: Aus, Wartet, Läuft an, Heizt, Kühlt, Entfeuchtet, Lüftet, Taut ab. Zeigt, ob der Kompressor wirklich arbeitet.
+- Abschalttimer „Ausschalten in“ (30 Minuten bis 8 Stunden) mit „Schaltet aus um“.
+- Voreinstellungen: Es werden nur die angeboten, die zur Betriebsart passen (abschaltbar).
+- Archiv: zeigt, was archiviert sein muss, und schaltet es per Knopf nach Rückfrage ein.
+- Displaybeleuchtung, sobald ESPHome einen Schalter dafür meldet.
+
+#### Geändert
+- „Verbindung“ kennt drei Zustände: Online, Offline und nach einem Neustart „Wird geprüft“. Die Variable ist jetzt eine Zahl und wird dafür einmal neu angelegt (neue ID).
+- „Schnellkühlung“ heißt „Schnell“, weil sie auch beim Heizen wirkt. In ESPHome ist nichts zu ändern.
+- „Undefined“ beim Außengerät heißt „keine Angabe“.
+
+#### Behoben
+- „Verbindung“ blieb auf Offline, wenn der MQTT-Server das alte „offline“ erst nach der Rückkehr des ESP meldete.
+- Nach einem Neustart von Symcon sprang „Verbindung“ kurz auf Offline, im ungünstigen Fall mit falscher Meldung.
+
 ### Build 2 (22.12.2026)
 
 #### Neu

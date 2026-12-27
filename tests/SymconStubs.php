@@ -51,6 +51,7 @@ final class Stub
     public static array $missingTranslations = [];
     public static bool $parentActive = true;
     public static array $archived = [];         // variable id => true
+    public static array $aggregation = [];      // variable id => 0 standard, 1 counter
     public static array $aggregated = [];       // variable id => rows of AC_GetAggregatedValues (newest first)
     public static array $pushes = [];           // sent push messages [kind, instance, title, text]
     public static array $moduleGuids = [];      // class => module GUID (from module.json)
@@ -228,6 +229,10 @@ function IPS_GetObjectIDByIdent(string $ident, int $parent)
     trigger_error("Ident $ident nicht gefunden", E_USER_WARNING);
     return false;
 }
+function AC_SetLoggingStatus(int $archive, int $id, bool $on): bool { Stub::$archived[$id] = $on; return true; }
+function AC_GetAggregationType(int $archive, int $id): int { return Stub::$aggregation[$id] ?? 0; }
+function AC_SetAggregationType(int $archive, int $id, int $type): bool { Stub::$aggregation[$id] = $type; return true; }
+function IPS_HasChanges(int $id): bool { return false; }
 function AC_GetLoggingStatus(int $archive, int $id): bool { return Stub::$archived[$id] ?? false; }
 function AC_GetAggregatedValues(int $archive, int $id, int $span, int $start, int $end, int $limit): array
 {
@@ -414,6 +419,10 @@ class IPSModule
     private function registerVar(string $ident, string $name, int $type, $profile, int $pos): int
     {
         $id = $this->findVar($ident);
+        if ($id !== 0 && Stub::$objects[$id]['vtype'] !== $type) {
+            unset(Stub::$objects[$id]); // Symcon deletes the variable without asking and creates it anew
+            $id = 0;
+        }
         if ($id === 0) {
             $id = Stub::NewID();
             $default = [false, 0, 0.0, ''][$type];
@@ -421,9 +430,6 @@ class IPSModule
                 'vtype' => $type, 'value' => $default, 'profile' => $profile, 'action' => 0, 'changed' => 0, 'updated' => 0, 'pos' => $pos];
         } else {
             Stub::$objects[$id]['profile'] = $profile;
-            if (Stub::$objects[$id]['vtype'] !== $type) {
-                throw new Exception("Variable $ident existiert mit anderem Typ");
-            }
         }
         if (is_array($profile)) {
             Stub::CheckPresentation($ident, $profile);

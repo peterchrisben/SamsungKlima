@@ -27,6 +27,7 @@ class SamsungKlimaGateway extends IPSModule
     private const FORGET_AFTER = 7 * 86400;   // air conditioner without instance and without messages leaves the list
     private const SEEN_EVERY = 3600;          // write "last seen" at most hourly (attribute)
     private const RETAINED_MS = 1000;         // fetch the stored values of the MQTT server a moment later, never while it sends
+    private const OFFLINE_BELIEVED = 10;      // seconds: a value later than this after "offline" proves that the ESP is back
     private const CANDIDATES_MAX = 50;        // other ESPHome devices that are no air conditioner (yet)
     private const JSON_FLAGS = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE;
 
@@ -236,6 +237,10 @@ class SamsungKlimaGateway extends IPSModule
         }
         $this->SendDebug($prefix, $entity . ' = ' . $value, 0);
         $this->StoreValue($prefix, $entity, $value);
+        if ($entity !== 'status' && $this->IsBack($prefix)) {
+            $this->SendDebug($prefix, 'sends values again after "offline" – taken as online', 0);
+            $this->HandleValue($prefix, 'status', 'online');
+        }
         $this->SetBuffer('LastMessage', (string) time());
 
         $isNew = $entity !== 'status' && !in_array($entity, $devices[$prefix]['entities'], true);
@@ -380,11 +385,25 @@ class SamsungKlimaGateway extends IPSModule
         });
     }
 
+    /**
+     * An ESP that comes back quickly says "online" before the MQTT server gives up its old connection and publishes
+     * the last will "offline" of it. Nothing would ever correct that, so later values do.
+     */
+    private function IsBack(string $prefix): bool
+    {
+        $values = $this->Values($prefix);
+        return ($values['status'] ?? '') === 'offline'
+            && time() - (int) ($values[SamsungKlimaCatalog::OFFLINE_TIME] ?? 0) > self::OFFLINE_BELIEVED;
+    }
+
     private function StoreValue(string $prefix, string $entity, string $value): void
     {
         $this->Locked('Values', function () use ($prefix, $entity, $value): void {
             $values = $this->Values($prefix);
             $values[$entity] = $value;
+            if ($entity === 'status' && $value === 'offline') {
+                $values[SamsungKlimaCatalog::OFFLINE_TIME] = time();
+            }
             $values[SamsungKlimaCatalog::ANY_TIME] = time();
             if (!SamsungKlimaCatalog::IsFromEsp($entity)) {
                 $values[SamsungKlimaCatalog::DATA_TIME] = time();

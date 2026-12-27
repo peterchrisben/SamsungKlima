@@ -2,7 +2,7 @@
 
 Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 am Gerätebus F1/F2. Der ESP läuft mit **ESPHome** und schickt alle Werte per MQTT an Symcon – lokal, ohne Samsung-Cloud und ohne SmartThings-Abo.
 
-**Aktuelle Version:** 1.0 (Build 2)
+**Aktuelle Version:** 1.0 (Build 3)
 
 ## Inhalt
 
@@ -14,9 +14,10 @@ Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 
 6. [Andere Namen in ESPHome](#6-andere-namen-in-esphome)
 7. [Externer Raumfühler](#7-externer-raumfühler)
 8. [Push-Nachrichten](#8-push-nachrichten)
-9. [PHP-Befehle](#9-php-befehle)
-10. [Fehlersuche](#10-fehlersuche)
-11. [Lizenz und Markenhinweis](#11-lizenz-und-markenhinweis)
+9. [Betriebszustand, Abschalttimer, Archiv](#9-betriebszustand-abschalttimer-archiv)
+10. [PHP-Befehle](#10-php-befehle)
+11. [Fehlersuche](#11-fehlersuche)
+12. [Lizenz und Markenhinweis](#12-lizenz-und-markenhinweis)
 
 ## 1. Funktionsumfang
 
@@ -110,19 +111,27 @@ Das ist nur eine Anzeige: Das Klimagerät regelt weiter nach seinem eigenen Füh
 
 Gesendet wird einmal je Vorfall. Dass etwas wieder in Ordnung ist, steht nur in den Meldungen von Symcon.
 
-## 9. PHP-Befehle
+## 9. Betriebszustand, Abschalttimer, Archiv
+
+**Betriebszustand** zeigt, was das Gerät wirklich tut. „Wartet“ heißt: eingeschaltet, aber der Kompressor steht. „Läuft an“ dauert nach dem Einschalten einige Minuten. Dafür muss ESPHome den Betriebsmodus des Außengeräts melden.
+
+**Ausschalten in** gibt es nur mit freigegebener Steuerung. Der Timer übersteht einen Neustart von Symcon. Wird das Gerät vorher ausgeschaltet, endet er. Ist der ESP im Moment des Ausschaltens offline, versucht es das Modul eine Stunde lang weiter.
+
+**Archiv:** Das Modul speichert selbst keinen Verlauf. Für den Tagesverbrauch muss „Energieverbrauch“ als Zähler archiviert sein. Der Knopf „Benötigte Variablen archivieren“ schaltet das nach einer Rückfrage ein.
+
+## 10. PHP-Befehle
 
 Werte ändern: `RequestAction($VariablenID, $Wert);`
 
 `SKLIMA_CreateConfigurator(int $InstanzID): int` – legt den Konfigurator am Gateway an und liefert seine ID.
 
-## 10. Fehlersuche
+## 11. Fehlersuche
 
 - **Kein Klimagerät gefunden:** Broker-Adresse, Benutzer und Passwort in ESPHome prüfen. Im Debug des Gateways erscheinen die Meldungen erkannter Geräte.
 - **Wert fehlt:** In der Liste steht „nicht gemeldet“ → unter „Zuordnung“ nachsehen.
 - **Update angekommen?** Ganz unten in jedem Formular steht die installierte Version.
 
-## 11. Lizenz und Markenhinweis
+## 12. Lizenz und Markenhinweis
 
 CC BY-NC-SA 4.0, siehe [LICENSE](LICENSE). Autor: Peter Chrisben.
 

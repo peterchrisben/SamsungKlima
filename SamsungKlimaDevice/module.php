@@ -28,7 +28,11 @@ class SamsungKlimaDevice extends IPSModule
     private const VERIFY_MS = 5000;
     private const VERIFY_AFTER = 20;      // seconds until a command must show up in the reported values
     private const LAST_DATA_EVERY = 60;   // update "last data received" at most once a minute
+    private const STARTUP_GRACE = 180;    // seconds after a start of Symcon in which "offline" is not believed yet
+    private const OFF_RETRY_MS = 60000;    // switching off by the timer failed (e.g. ESP offline): try again
+    private const OFF_GIVE_UP = 3600;     // … for one hour at most
     private const START_TOLERANCE = 120;  // seconds the calculated start of the ESP may drift
+    private const COUNTER = 1;            // aggregation type "Zähler" of the archive
     private const JSON_FLAGS = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE;
 
     /** Push messages: name => [switch, default title, default text, placeholders, dialog]. */
@@ -61,6 +65,7 @@ class SamsungKlimaDevice extends IPSModule
         $this->RegisterPropertyString('Values', '[]');        // selection [{Show, Ident}]
         $this->RegisterPropertyString('Mapping', '[]');       // other names in ESPHome [{Ident, Entity}]
         $this->RegisterPropertyString('Presets', SamsungKlimaCatalog::PRESET_DEFAULT);
+        $this->RegisterPropertyBoolean('PresetsOfMode', true); // offer only the presets that go with the mode
 
         $this->RegisterPropertyInteger('RoomSensor', 0);      // own temperature variable, only for the display
         $this->RegisterPushProperties();
@@ -71,9 +76,12 @@ class SamsungKlimaDevice extends IPSModule
         $this->RegisterAttributeBoolean('Turbo', false);      // fan speed "Turbo" was reported at least once
         $this->RegisterAttributeBoolean('FanMedium', false);  // this ESPHome says "medium" instead of "middle"
         $this->RegisterAttributeBoolean('StaleWarned', false);
+        $this->RegisterAttributeInteger('OffMinutes', 0);     // switch-off timer: chosen minutes, 0 = off
+        $this->RegisterAttributeInteger('OffTime', 0);        // … and when, survives a restart
 
         $this->RegisterTimer('Check', 0, 'IPS_RequestAction($_IPS[\'TARGET\'], \'Check\', \'\');');
         $this->RegisterTimer('Verify', 0, 'IPS_RequestAction($_IPS[\'TARGET\'], \'Verify\', \'\');');
+        $this->RegisterTimer('Off', 0, 'IPS_RequestAction($_IPS[\'TARGET\'], \'Off\', \'\');');
     }
 
     public function ApplyChanges()
@@ -98,6 +106,11 @@ class SamsungKlimaDevice extends IPSModule
             $this->SetBuffer('Started', (string) time());
         }
         $this->SetTimerInterval('Check', $topic === '' ? 0 : self::CHECK_MS);
+        if (!$this->ReadPropertyBoolean('AllowControl')) {
+            $this->WriteAttributeInteger('OffMinutes', 0);
+            $this->WriteAttributeInteger('OffTime', 0);
+        }
+        $this->ArmOffTimer();
         $this->Activate();
     }
 
@@ -146,6 +159,15 @@ class SamsungKlimaDevice extends IPSModule
                 return;
             case 'Verify':
                 $this->VerifyPending();
+                return;
+            case 'Off':
+                $this->OffTimerDue();
+                return;
+            case 'OffTimer':
+                $this->SetOffTimer((int) $Value);
+                return;
+            case 'Archive':
+                $this->ArchiveNeeded();
                 return;
             case 'Select':
                 $this->UpdateFormField('Values', 'values', json_encode($this->SelectionRows((string) $Value), self::JSON_FLAGS));
@@ -231,6 +253,7 @@ class SamsungKlimaDevice extends IPSModule
         foreach (array_keys(SamsungKlimaCatalog::VALUES) as $ident) {
             $this->StoreValue($ident);
         }
+        $this->EndOffTimerWhenOff();
         $this->CheckErrorCode();
         $this->Check();
     }
@@ -337,8 +360,9 @@ class SamsungKlimaDevice extends IPSModule
             $this->Check();
             return;
         }
-        if ($this->NoteSpecials()) {
-            $this->MaintainValues(); // a new preset or "Turbo" extends the selection list
+        // A new preset or "Turbo" extends the selection list, the mode decides which presets are offered
+        if ($this->NoteSpecials() || in_array($entity, [$this->Source('Mode'), $this->Source('Preset'), $this->Source('DryComfort')], true)) {
+            $this->MaintainValues();
         }
         foreach (array_keys(SamsungKlimaCatalog::VALUES) as $ident) {
             // Dry comfort decides whether the preset text still counts
@@ -346,6 +370,15 @@ class SamsungKlimaDevice extends IPSModule
                 $this->StoreValue($ident);
                 $this->ConfirmPending($ident);
             }
+        }
+        foreach (SamsungKlimaCatalog::STATE_SOURCES as $ident) {
+            if ($this->Source($ident) === $entity) {
+                $this->StoreValue('State');
+                break;
+            }
+        }
+        if ($this->Source('Power') === $entity) {
+            $this->EndOffTimerWhenOff();
         }
         if ($this->Source('ErrorCode') === $entity) {
             $this->CheckErrorCode();
@@ -414,7 +447,17 @@ class SamsungKlimaDevice extends IPSModule
     {
         switch ($ident) {
             case 'Online':
-                return $this->IsOnline();
+                if ($this->IsOnline()) {
+                    return SamsungKlimaCatalog::ONLINE;
+                }
+                return $this->IsStarting() ? SamsungKlimaCatalog::CHECKING : SamsungKlimaCatalog::OFFLINE;
+            case 'State':
+                return $this->OperatingState();
+            case 'OffTimer':
+                return $this->ReadAttributeInteger('OffMinutes');
+            case 'OffAt':
+                $time = $this->ReadAttributeInteger('OffTime');
+                return $time > 0 ? date('H:i', $time) : '–';
             case 'LastData':
                 $time = $this->DataTime();
                 return $time > 0 ? $time : null;
@@ -435,6 +478,7 @@ class SamsungKlimaDevice extends IPSModule
                 return ['on' => true, 'off' => false][$word] ?? null;
             case 'DryComfort':
             case 'Clean':
+            case 'Light':
                 return ['on' => true, 'off' => false][$word] ?? null;
             case 'Mode':
                 return SamsungKlimaCatalog::MODE_WORDS[$word] ?? null; // "off" of the climate entity is no mode
@@ -454,6 +498,9 @@ class SamsungKlimaDevice extends IPSModule
             case 'Version':
                 return $this->VersionText($raw);
             case 'OutdoorHeat':
+                if ($word === 'undefined') {
+                    return $this->Translate('not specified');
+                }
                 return isset(SamsungKlimaCatalog::MODE_WORDS[$word]) ? $this->Translate(SamsungKlimaCatalog::MODES[SamsungKlimaCatalog::MODE_WORDS[$word]]) : trim($raw);
         }
         switch (SamsungKlimaCatalog::VALUES[$ident][2]) {
@@ -464,6 +511,30 @@ class SamsungKlimaDevice extends IPSModule
                 return $number === null ? null : (int) round($number);
         }
         return trim($raw);
+    }
+
+    /** What the air conditioner really does: switched on and heating does not mean that the compressor runs. */
+    private function OperatingState(): ?int
+    {
+        $power = $this->Convert('Power', $this->Raw('Power'));
+        $outdoor = strtoupper(trim((string) $this->Raw('OutdoorMode')));
+        if ($power === null || $outdoor === '') {
+            return null;
+        }
+        if ($power === false) {
+            return SamsungKlimaCatalog::STATE_OFF;
+        }
+        $mode = $this->Convert('Mode', $this->Raw('Mode'));
+        if ($mode === 3) {
+            return SamsungKlimaCatalog::STATE_OF_MODE[3]; // only the fan, without the outdoor unit
+        }
+        if (isset(SamsungKlimaCatalog::OUTDOOR_STATES[$outdoor])) {
+            return SamsungKlimaCatalog::OUTDOOR_STATES[$outdoor];
+        }
+        if ($mode === 0) {
+            $mode = SamsungKlimaCatalog::MODE_WORDS[strtolower(trim((string) $this->Raw('OutdoorHeat')))] ?? null;
+        }
+        return SamsungKlimaCatalog::STATE_OF_MODE[$mode] ?? SamsungKlimaCatalog::STATE_RUNNING;
     }
 
     /** "2026.8.2 (config hash 0x58739a0f, built 2026-09-01 14:57:57 +0200)" → "2026.8.2 (gebaut 01.09.2026 14:57)". */
@@ -547,6 +618,16 @@ class SamsungKlimaDevice extends IPSModule
         return $this->ReadAttributeBoolean('StaleWarned') || (@$this->GetIDForIdent('Stale') !== false && $this->GetValue('Stale') === true);
     }
 
+    /**
+     * Shortly after a start of Symcon or an update of the module: the ESP has to connect again first, and the MQTT
+     * server may still have stored "offline" from the interruption.
+     */
+    private function IsStarting(): bool
+    {
+        $started = $this->GetBuffer('Started'); // still empty: the gateway was faster than this instance
+        return $started === '' || time() - (int) $started < self::STARTUP_GRACE;
+    }
+
     /** Every minute and on every change of the connection. */
     private function Check(): void
     {
@@ -561,6 +642,11 @@ class SamsungKlimaDevice extends IPSModule
         $before = $this->GetStatus();
         $isSilent = $this->IsSilent();
         $isOffline = $isSilent || ($this->Data()['Values']['status'] ?? '') === 'offline';
+        if ($isOffline && $before !== self::STATUS_OFFLINE && $this->IsStarting()) {
+            $this->SetStatusIfChanged(102);
+            $this->StoreValue('Online');
+            return; // looked at again every minute
+        }
         if ($isOffline && $before !== self::STATUS_OFFLINE) {
             $reason = $this->OfflineReason($isSilent);
             $this->LogMessage($reason, KL_WARNING);
@@ -665,6 +751,12 @@ class SamsungKlimaDevice extends IPSModule
         if ($ident === 'RoomExtern') {
             return $this->SensorValue() !== null;
         }
+        if ($ident === 'State') {
+            return $this->Source('Power') !== null && $this->Source('OutdoorMode') !== null;
+        }
+        if ($ident === 'OffTimer' || $ident === 'OffAt') {
+            return $this->Source('Power') !== null;
+        }
         return SamsungKlimaCatalog::VALUES[$ident][6] === [] || $this->Source($ident) !== null;
     }
 
@@ -684,7 +776,8 @@ class SamsungKlimaDevice extends IPSModule
             case 'yesno':
                 return $this->BoolDisplay('No', 'Yes');
             case 'online':
-                return $this->BoolDisplay('Offline', 'Online');
+            case 'state':
+            case 'offtimer':
             case 'mode':
             case 'fan':
             case 'swing':
@@ -724,13 +817,15 @@ class SamsungKlimaDevice extends IPSModule
     /** Number => text of the values with a selection. */
     private function Texts(string $ident, bool $isWritable = false): array
     {
-        $texts = ['Mode' => SamsungKlimaCatalog::MODES, 'Fan' => SamsungKlimaCatalog::FANS, 'Swing' => SamsungKlimaCatalog::SWINGS][$ident] ?? null;
+        $texts = ['Mode' => SamsungKlimaCatalog::MODES, 'Fan' => SamsungKlimaCatalog::FANS, 'Swing' => SamsungKlimaCatalog::SWINGS,
+            'Online' => SamsungKlimaCatalog::CONNECTIONS, 'State' => SamsungKlimaCatalog::STATES, 'OffTimer' => SamsungKlimaCatalog::OFF_TIMES][$ident] ?? null;
         if ($texts === null) {
             $texts = [0 => $this->Translate('None')];
             foreach ($this->PresetNames() as $name) {
-                $texts[$this->PresetNumbers()[mb_strtolower($name)]] ??= $name;
+                $number = $this->PresetNumbers()[mb_strtolower($name)];
+                $texts[$number] ??= $number === SamsungKlimaCatalog::PRESET_FAST ? $this->Translate('Fast') : $name;
             }
-            return $texts;
+            return $isWritable ? $this->PresetsOfMode($texts) : $texts;
         }
         if ($ident === 'Fan' && $isWritable && !$this->ReadAttributeBoolean('Turbo')) {
             unset($texts[4]); // not every air conditioner accepts Turbo – offered once it was reported
@@ -738,6 +833,17 @@ class SamsungKlimaDevice extends IPSModule
         return array_map(function (string $text): string {
             return $this->Translate($text);
         }, $texts);
+    }
+
+    /** Leaves out the presets that do not go with the mode; the active one always stays. */
+    private function PresetsOfMode(array $texts): array
+    {
+        $mode = $this->Convert('Mode', $this->Raw('Mode'));
+        if ($mode === null || !$this->ReadPropertyBoolean('PresetsOfMode')) {
+            return $texts;
+        }
+        $hidden = array_diff(SamsungKlimaCatalog::PRESETS_KNOWN, SamsungKlimaCatalog::PRESETS_OF_MODE[$mode], [$this->Convert('Preset', $this->Raw('Preset'))]);
+        return array_diff_key($texts, array_flip($hidden));
     }
 
     /** Presets of the setting and those reported additionally, as written in ESPHome. */
@@ -812,10 +918,131 @@ class SamsungKlimaDevice extends IPSModule
         if ($id === false) {
             return false;
         }
+        return $this->ArchiveID() > 0 && AC_GetLoggingStatus($this->ArchiveID(), $id);
+    }
+
+    private function ArchiveID(): int
+    {
         if ($this->archive === null) {
             $this->archive = IPS_GetInstanceListByModuleID(SamsungKlimaGUID::ARCHIVE)[0] ?? 0;
         }
-        return $this->archive > 0 && AC_GetLoggingStatus($this->archive, $id);
+        return $this->archive;
+    }
+
+    // ------------------------------------------------------------ archive (evaluations only ever come from there)
+
+    /** "ok", "off" = not archived, "type" = archived, but not as counter, "missing" = variable not created. */
+    private function ArchiveState(): string
+    {
+        $id = @$this->GetIDForIdent('Energy');
+        if ($id === false) {
+            return 'missing';
+        }
+        if (!$this->IsArchived('Energy')) {
+            return 'off';
+        }
+        return AC_GetAggregationType($this->ArchiveID(), $id) === self::COUNTER ? 'ok' : 'type';
+    }
+
+    private function EnergyName(): string
+    {
+        $id = @$this->GetIDForIdent('Energy');
+        return $id !== false ? IPS_GetName($id) : $this->Translate(SamsungKlimaCatalog::VALUES['Energy'][1]);
+    }
+
+    private function ArchiveCaption(): string
+    {
+        return $this->ArchiveState() === 'ok' ? $this->Translate('Archive – complete') : $this->Translate('Archive – 1 variable missing');
+    }
+
+    private function ArchiveLine(): string
+    {
+        $texts = [
+            'ok'      => $this->Translate('archived as counter'),
+            'off'     => $this->Translate('not archived (needed for the consumption per day)'),
+            'type'    => $this->Translate('archived as "Standard" – please change to "Counter" in the archive'),
+            'missing' => $this->Translate('not created – tick it under "Values" first')
+        ];
+        $state = $this->ArchiveState();
+        return ($state === 'ok' ? '✓ ' : '✗ ') . $this->EnergyName() . ' – ' . $texts[$state];
+    }
+
+    /** Button in the form, only after the user has confirmed the question. */
+    private function ArchiveNeeded(): void
+    {
+        if ($this->ArchiveState() === 'off' && $this->ArchiveID() > 0) {
+            $archive = $this->ArchiveID();
+            $id = $this->GetIDForIdent('Energy');
+            AC_SetAggregationType($archive, $id, self::COUNTER);
+            AC_SetLoggingStatus($archive, $id, true);
+            if (IPS_HasChanges($archive)) {
+                IPS_ApplyChanges($archive); // the archive, confirmed by the user – never the own settings
+            }
+        }
+        $this->UpdateFormField('ArchivePanel', 'caption', $this->ArchiveCaption());
+        $this->UpdateFormField('ArchiveLine', 'caption', $this->ArchiveLine());
+        $this->UpdateFormField('ArchiveButton', 'visible', $this->ArchiveState() === 'off');
+    }
+
+    // ------------------------------------------------------------ switch-off timer
+
+    private function SetOffTimer(int $minutes): void
+    {
+        if (!$this->ReadPropertyBoolean('AllowControl')) {
+            throw new Exception($this->Translate('Control is not allowed. Switch on "Allow control" in the instance first.'));
+        }
+        $texts = $this->Texts('OffTimer');
+        if (!isset($texts[$minutes])) {
+            throw new Exception($this->SelectionError($texts));
+        }
+        if ($minutes > 0 && $this->Convert('Power', $this->Raw('Power')) !== true) {
+            throw new Exception($this->Translate('The air conditioner is off – switch it on first.'));
+        }
+        $this->StoreOffTimer($minutes, $minutes > 0 ? time() + $minutes * 60 : 0);
+    }
+
+    private function StoreOffTimer(int $minutes, int $time): void
+    {
+        $this->WriteAttributeInteger('OffMinutes', $minutes);
+        $this->WriteAttributeInteger('OffTime', $time);
+        $this->ArmOffTimer();
+        $this->StoreValue('OffTimer');
+        $this->StoreValue('OffAt');
+    }
+
+    private function ArmOffTimer(): void
+    {
+        $time = $this->ReadAttributeInteger('OffTime');
+        $this->SetTimerInterval('Off', $time === 0 ? 0 : max(1, $time - time()) * 1000);
+    }
+
+    /** Switched off in another way: the timer must not end the next run. */
+    private function EndOffTimerWhenOff(): void
+    {
+        if ($this->ReadAttributeInteger('OffTime') > 0 && $this->Convert('Power', $this->Raw('Power')) === false) {
+            $this->StoreOffTimer(0, 0);
+        }
+    }
+
+    private function OffTimerDue(): void
+    {
+        $time = $this->ReadAttributeInteger('OffTime');
+        if ($time === 0 || time() < $time) {
+            $this->ArmOffTimer();
+            return;
+        }
+        try {
+            if ($this->Convert('Power', $this->Raw('Power')) !== false) {
+                $this->Control('Power', false);
+            }
+        } catch (Exception $e) {
+            if (time() - $time < self::OFF_GIVE_UP) {
+                $this->SetTimerInterval('Off', self::OFF_RETRY_MS);
+                return;
+            }
+            $this->LogMessage(sprintf($this->Translate('The switch-off timer could not switch off the air conditioner: %s'), $e->getMessage()), KL_WARNING);
+        }
+        $this->StoreOffTimer(0, 0);
     }
 
     // ------------------------------------------------------------ control
@@ -860,6 +1087,7 @@ class SamsungKlimaDevice extends IPSModule
                 return [$isOn ? SamsungKlimaCatalog::MODE_CLIMATE[$mode] ?? 'auto' : 'off', $isOn];
             case 'DryComfort':
             case 'Clean':
+            case 'Light':
                 return [(bool) $value ? 'ON' : 'OFF', (bool) $value];
             case 'Target':
                 $target = (int) round((float) $value);
@@ -891,11 +1119,7 @@ class SamsungKlimaDevice extends IPSModule
                 break;
         }
         if (!isset($words[$number])) {
-            $choices = [];
-            foreach ($this->Texts($ident, true) as $choice => $text) {
-                $choices[] = $choice . ' = ' . $text;
-            }
-            throw new Exception(sprintf($this->Translate('This selection does not exist. Possible: %s.'), implode(', ', $choices)));
+            throw new Exception($this->SelectionError($this->Texts($ident, true)));
         }
         return [$words[$number], $number];
     }
@@ -992,17 +1216,38 @@ class SamsungKlimaDevice extends IPSModule
 
     // ------------------------------------------------------------ selection and form
 
-    /** Values this instance offers: the external room temperature only with a sensor. */
+    private function SelectionError(array $texts): string
+    {
+        $choices = [];
+        foreach ($texts as $choice => $text) {
+            $choices[] = $choice . ' = ' . $text;
+        }
+        return sprintf($this->Translate('This selection does not exist. Possible: %s.'), implode(', ', $choices));
+    }
+
+    /** Values this instance offers – some only with a sensor, with control or if reported. */
     private function OfferedValues(): array
     {
         return array_filter(SamsungKlimaCatalog::VALUES, function (string $ident): bool {
-            return $ident !== 'RoomExtern' || $this->RoomSensor() > 0;
+            return $this->IsOffered($ident);
         }, ARRAY_FILTER_USE_KEY);
+    }
+
+    private function IsOffered(string $ident): bool
+    {
+        switch ($ident) {
+            case 'RoomExtern':
+                return $this->RoomSensor() > 0;
+            case 'OffTimer':
+            case 'OffAt':
+                return $this->ReadPropertyBoolean('AllowControl');
+        }
+        return !in_array($ident, SamsungKlimaCatalog::OPTIONAL, true) || $this->Source($ident) !== null || @$this->GetIDForIdent($ident) !== false;
     }
 
     private function IsShown(string $ident): bool
     {
-        if ($ident === 'RoomExtern' && $this->RoomSensor() === 0) {
+        if (!$this->IsOffered($ident)) {
             return false;
         }
         if ($this->selection === null) {
@@ -1051,7 +1296,8 @@ class SamsungKlimaDevice extends IPSModule
             case 'yesno':
                 return $value ? $this->Translate('Yes') : $this->Translate('No');
             case 'online':
-                return $value ? $this->Translate('Online') : $this->Translate('Offline');
+            case 'state':
+            case 'offtimer':
             case 'mode':
             case 'fan':
             case 'swing':
@@ -1118,7 +1364,7 @@ class SamsungKlimaDevice extends IPSModule
     private function MissingCount(): int
     {
         return count(array_filter(SamsungKlimaCatalog::VALUES, function (array $value, string $ident): bool {
-            return $value[6] !== [] && $this->Source($ident) === null;
+            return $value[6] !== [] && !in_array($ident, SamsungKlimaCatalog::OPTIONAL, true) && $this->Source($ident) === null;
         }, ARRAY_FILTER_USE_BOTH));
     }
 
@@ -1160,6 +1406,25 @@ class SamsungKlimaDevice extends IPSModule
                     $item['caption'] = sprintf($this->Translate('External room sensor – %s'), $this->RoomSensor() === 0
                         ? $this->Translate('not used')
                         : ($value === null ? $this->Translate('no valid value') : $this->FormatValue('RoomExtern', $value)));
+                    break;
+                case 'PresetsOfMode':
+                case 'PresetsOfModeInfo':
+                    if (!$hasTopic) {
+                        continue 2;
+                    }
+                    break;
+                case 'ArchivePanel':
+                    if (!$hasTopic || $this->Source('Energy') === null) {
+                        continue 2;
+                    }
+                    $item['caption'] = $this->ArchiveCaption();
+                    break;
+                case 'ArchiveLine':
+                    $item['caption'] = $this->ArchiveLine();
+                    break;
+                case 'ArchiveButton':
+                    $item['visible'] = $this->ArchiveState() === 'off';
+                    $item['confirm'] = sprintf($this->Translate('Switch on archiving for "%s" (type "Counter")?'), $this->EnergyName());
                     break;
                 case 'PushPanel':
                     if (!$hasTopic) {
@@ -1240,6 +1505,9 @@ class SamsungKlimaDevice extends IPSModule
         if (!$this->HasActiveParent()) {
             return '● ' . $this->Translate('No connection to the Samsung Klima Gateway – check the gateway at the top ("Change gateway").');
         }
+        if (!$this->IsOnline() && $this->IsStarting()) {
+            return '● ' . $this->Translate('Just started – the connection to the ESP is being checked.');
+        }
         $values = $this->Data()['Values'];
         if ($values === []) {
             return '● ' . $this->Translate('No message of this air conditioner yet – check the MQTT prefix and whether the ESP is on.');
@@ -1251,7 +1519,12 @@ class SamsungKlimaDevice extends IPSModule
         $power = $this->Convert('Power', $this->Raw('Power'));
         if ($power !== null) {
             $mode = $this->Convert('Mode', $this->Raw('Mode'));
-            $parts[] = $power === false ? $this->Translate('Off') : ($mode === null ? $this->Translate('On') : $this->FormatValue('Mode', $mode));
+            $text = $power === false ? $this->Translate('Off') : ($mode === null ? $this->Translate('On') : $this->FormatValue('Mode', $mode));
+            $state = $this->OperatingState();
+            if (in_array($state, [SamsungKlimaCatalog::STATE_WAITING, SamsungKlimaCatalog::STATE_STARTING, SamsungKlimaCatalog::STATE_DEFROST], true)) {
+                $text .= ' (' . mb_strtolower($this->FormatValue('State', $state)) . ')';
+            }
+            $parts[] = $text;
         }
         foreach (['Room' => 'Room %s', 'Target' => 'Target %s'] as $ident => $text) {
             $value = $this->Convert($ident, $this->Raw($ident));

@@ -2,22 +2,21 @@
 
 | Was | Wie prüfen | Wann | Status |
 |---|---|---|---|
-| Einrichten | Gateway, Konfigurator, vier Klimageräte | – | ok (Build 1, 22.12.2026) |
-| Werte und Steuern | alle Werte und acht Steuerungen an einem Gerät | – | ok (Build 1, 22.12.2026) |
-| Schnellkühlung | Text richtig, nur einmal in der Auswahl; aus Symcon einschalten, Gerät übernimmt | nach dem Update | offen (Build 2) |
-| Gespeicherte Werte | noch nicht angelegtes Klimagerät erstellen: Trocknen Komfort, Reinigung, Version und IP sofort da | nach dem Update | offen (Build 2) |
-| Gateway-Status | nach dem Update „Instanz ist aktiv“ | nach dem Update | offen (Build 2) |
-| Raumfühler | Variable wählen, „Raumtemperatur extern“ folgt, Solltemperatur bleibt | danach | offen (Build 2) |
-| Push | Test-Push im Gateway, „Test senden“ im Dialog, Pushover | danach | offen (Build 2) |
-| Push bei offline | Schalter an, ESP stromlos: eine Nachricht, danach „wieder online“ nur in den Meldungen | danach | offen (Build 2) |
-| Fehlercode | Warnung und Push, wenn das Außengerät einen Code meldet | bei Gelegenheit | offen (Build 2) |
-| Darstellung | Symcon-App (kein „Invalid Configuration“) | jederzeit | offen |
-| Assistent | „Samsung Klima Gerät“ von Hand anlegen | jederzeit | offen |
+| Build 1 und 2 | Einrichten, Werte, Steuern, Raumfühler, Push, App, Neustart | – | ok (22.–26.12.2026) |
+| ESP kommt zurück | WLAN des ESP sperren und wieder freigeben: „Verbindung“ wird von selbst Online | nach dem Update | offen (Build 3) |
+| Betriebszustand | Heizen: Läuft an, dann Heizt; Soll erreicht: Wartet | nach dem Update | offen (Build 3) |
+| Voreinstellungen | Auswahl wechselt mit der Betriebsart, „Schnell“ wirkt | nach dem Update | offen (Build 3) |
+| Abschalttimer | 30 Minuten stellen, Gerät geht aus | danach | offen (Build 3) |
+| Archiv-Knopf | Rückfrage, danach ✓ und Archiv-Typ „Zähler“ | danach | offen (Build 3) |
+| Neustart Symcon | „Verbindung“ kurz „Wird geprüft“, dann Online, keine Offline-Meldung | danach | offen (Build 3) |
+| Darstellung | neue Variablen in der Symcon-App | danach | offen (Build 3) |
+| Abtauen | Zustand „Taut ab“ | bei Frost | offen |
+| Fehlercode | Warnung und Push, wenn das Außengerät einen Code meldet | bei Gelegenheit | offen |
+| Display | sobald ESPHome „display_light“ hat | später | offen |
 | WindFree beim Kühlen | einschalten, bleibt an | im Sommer | offen |
-| Neustart Symcon | Werte und Liste sind wieder da | am Ende | offen |
 
 # Nächste Builds
 
-- Build 3: Fensterkontakte, Absenkung, connect2KNX-Schnittstelle
-- Verbrauch aus eigenem Zähler (z. B. Shelly Pro EM)
-- Später: Display, Kachel, weitere Verbindungswege
+- Build 4: Fensterkontakte, Absenkung, connect2KNX-Schnittstelle
+- Kachel (Tagesverbrauch nur aus dem Archiv von Symcon)
+- Später: weitere Verbindungswege

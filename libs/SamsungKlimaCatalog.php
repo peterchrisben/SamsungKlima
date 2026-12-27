@@ -33,6 +33,10 @@ final class SamsungKlimaCatalog
         'DryComfort'  => [self::GROUP_OPERATION, 'Dry comfort', VARIABLETYPE_BOOLEAN, 'onoff', 16, true, ['switch/trocknen_komfort', 'switch/dry_comfort']],
         'Clean'       => [self::GROUP_OPERATION, 'Automatic cleaning', VARIABLETYPE_BOOLEAN, 'onoff', 17, true, ['switch/automatische_reinigung', 'switch/automatic_cleaning']],
 
+        'Light'       => [self::GROUP_OPERATION, 'Display light', VARIABLETYPE_BOOLEAN, 'onoff', 18, true, ['switch/display_light', 'switch/display', 'switch/displaybeleuchtung', 'switch/beleuchtung']], // only if reported
+        'OffTimer'    => [self::GROUP_OPERATION, 'Switch off in', VARIABLETYPE_INTEGER, 'offtimer', 19, true, []], // only with control
+        'OffAt'       => [self::GROUP_OPERATION, 'Switches off at', VARIABLETYPE_STRING, 'text', 20, true, []],
+
         'Room'        => [self::GROUP_MEASURE, 'Room temperature', VARIABLETYPE_FLOAT, 'temp', 30, true, ['sensor/raumtemperatur', 'sensor/room_temperature', '@current_temperature']],
         'RoomExtern'  => [self::GROUP_MEASURE, 'Room temperature external', VARIABLETYPE_FLOAT, 'temp', 35, true, []], // only with an own sensor
         'Humidity'    => [self::GROUP_MEASURE, 'Humidity', VARIABLETYPE_FLOAT, 'humidity', 31, true, ['sensor/luftfeuchtigkeit', 'sensor/room_humidity']],
@@ -45,7 +49,8 @@ final class SamsungKlimaCatalog
         'Current'     => [self::GROUP_ENERGY, 'Current (ampere)', VARIABLETYPE_FLOAT, 'ampere', 42, false, ['sensor/stromst__rke', 'sensor/stromstaerke', 'sensor/outdoor_current']],
         'Voltage'     => [self::GROUP_ENERGY, 'Voltage', VARIABLETYPE_FLOAT, 'volt', 43, false, ['sensor/spannung', 'sensor/outdoor_voltage']],
 
-        'Online'      => [self::GROUP_DEVICE, 'Connection', VARIABLETYPE_BOOLEAN, 'online', 60, true, []],
+        'Online'      => [self::GROUP_DEVICE, 'Connection', VARIABLETYPE_INTEGER, 'online', 60, true, []],
+        'State'       => [self::GROUP_DEVICE, 'Operating state', VARIABLETYPE_INTEGER, 'state', 59, true, []], // from power, mode and outdoor unit
         'LastData'    => [self::GROUP_DEVICE, 'Last data received', VARIABLETYPE_INTEGER, 'time', 61, true, []],
         'Stale'       => [self::GROUP_DEVICE, 'Measurements outdated', VARIABLETYPE_BOOLEAN, 'yesno', 62, true, []],
         'ErrorCode'   => [self::GROUP_DEVICE, 'Error code outdoor unit', VARIABLETYPE_INTEGER, 'number', 63, true, ['sensor/fehlercode_au__enger__t', 'sensor/fehlercode_aussengeraet', 'sensor/error_code']],
@@ -58,7 +63,10 @@ final class SamsungKlimaCatalog
     ];
 
     /** Values that can be changed. */
-    public const CONTROLS = ['Power', 'Mode', 'Target', 'Fan', 'Swing', 'Preset', 'DryComfort', 'Clean'];
+    public const CONTROLS = ['Power', 'Mode', 'Target', 'Fan', 'Swing', 'Preset', 'DryComfort', 'Clean', 'Light', 'OffTimer'];
+
+    /** Values only some ESPHome configurations have – not missed when they are not reported. */
+    public const OPTIONAL = ['Light'];
 
     /** Values the ESP sends about itself – they say nothing about data of the air conditioner. */
     public const ESP_VALUES = ['Started', 'Version', 'Address', 'Signal'];
@@ -68,6 +76,8 @@ final class SamsungKlimaCatalog
     public const DATA_TIME = '_data';
     /** Key in the stored values: time of the last message at all, also of the ESP itself. */
     public const ANY_TIME = '_any';
+    /** Key in the stored values: time of the last "offline". */
+    public const OFFLINE_TIME = '_offline';
 
     public const TARGET_MIN = 16;
     public const TARGET_MAX = 30;
@@ -76,6 +86,36 @@ final class SamsungKlimaCatalog
     public const MODES = [0 => 'Auto', 1 => 'Cooling', 2 => 'Drying', 3 => 'Fan only', 4 => 'Heating'];
     public const FANS = [0 => 'Auto', 1 => 'Low', 2 => 'Medium', 3 => 'High', 4 => 'Turbo'];
     public const SWINGS = [0 => 'Off', 1 => 'Vertical', 2 => 'Horizontal', 3 => 'Both'];
+
+    /** Connection to the ESP. */
+    public const OFFLINE = 0;
+    public const ONLINE = 1;
+    public const CHECKING = 2;
+    public const CONNECTIONS = [self::OFFLINE => 'Offline', self::ONLINE => 'Online', self::CHECKING => 'Being checked'];
+
+    /** What the air conditioner really does. */
+    public const STATE_OFF = 0;
+    public const STATE_WAITING = 1;
+    public const STATE_STARTING = 2;
+    public const STATE_RUNNING = 7;
+    public const STATE_DEFROST = 8;
+    public const STATES = [
+        self::STATE_OFF => 'Off', self::STATE_WAITING => 'Waiting', self::STATE_STARTING => 'Starting', 3 => 'Is cooling', 4 => 'Is heating',
+        5 => 'Is drying', 6 => 'Is ventilating', self::STATE_RUNNING => 'Running', self::STATE_DEFROST => 'Defrosting'
+    ];
+    /** Mode => state while the compressor runs; "Auto" follows the outdoor unit. */
+    public const STATE_OF_MODE = [1 => 3, 2 => 5, 3 => 6, 4 => 4];
+    /** Values the operating state is made of. */
+    public const STATE_SOURCES = ['Power', 'Mode', 'OutdoorMode', 'OutdoorHeat'];
+    /** Codes of the outdoor unit; every other one counts as running. OP_SAFETY: first minutes after the start (Stefan71, 26.12.2026). */
+    public const OUTDOOR_STATES = [
+        'OP_STOP' => self::STATE_WAITING, 'OP_SUBSTOP' => self::STATE_WAITING, 'OP_PROHIBIT' => self::STATE_WAITING,
+        'OP_PUMPDOWNSTOP' => self::STATE_WAITING, 'OP_SAFETY' => self::STATE_STARTING,
+        'OP_DEICE' => self::STATE_DEFROST, 'OP_NONSTOP_DEICE' => self::STATE_DEFROST
+    ];
+
+    /** Choices of "Switch off in" (minutes). */
+    public const OFF_TIMES = [0 => 'Off', 30 => '30 min', 60 => '1 h', 120 => '2 h', 180 => '3 h', 240 => '4 h', 360 => '6 h', 480 => '8 h'];
 
     /** Texts of ESPHome (lower case) => number. */
     public const MODE_WORDS = ['auto' => 0, 'heat_cool' => 0, 'cool' => 1, 'dry' => 2, 'fan' => 3, 'fan_only' => 3, 'heat' => 4];
@@ -94,10 +134,16 @@ final class SamsungKlimaCatalog
      */
     public const PRESET_DEFAULT = 'WindFree, Eco, Leise, Sleep, Schnellkühlung';
     public const PRESET_NUMBERS = [
-        'sleep' => 1, 'schlafen' => 1, 'quiet' => 2, 'leise' => 2, 'fast' => 3, 'schnellkühlung' => 3, 'schnellkuehlung' => 3,
+        'sleep' => 1, 'schlafen' => 1, 'quiet' => 2, 'leise' => 2, 'fast' => 3, 'schnell' => 3, 'schnellkühlung' => 3, 'schnellkuehlung' => 3,
         'longreach' => 6, 'long reach' => 6, 'eco' => 7, 'windfree' => 9
     ];
     public const PRESET_OWN = 100;
+    /** "Schnellkühlung" also heats – shown as "Schnell", sent as named in ESPHome. */
+    public const PRESET_FAST = 3;
+    /** Mode => presets the Samsung app offers in it (AR70F18C1AWNEU, Stefan71, 26.12.2026). */
+    public const PRESETS_OF_MODE = [0 => [], 1 => [1, 2, 3, 7, 9], 2 => [9], 3 => [9], 4 => [1, 2, 3, 7]];
+    /** Presets the table above says something about; others are always offered. */
+    public const PRESETS_KNOWN = [1, 2, 3, 7, 9];
 
     /**
      * Text of an MQTT message. The MQTT server hands over every byte as a character of its own, so "ü" arrives as

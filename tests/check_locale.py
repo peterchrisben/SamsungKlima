@@ -35,6 +35,9 @@ def texts_of(php):
         texts.update(m.groups())
     if 'SamsungKlimaCatalog::MODES' in php:
         texts.update(re.findall(STR, const('MODES')))
+    for name in ('CONNECTIONS', 'STATES', 'OFF_TIMES'):
+        if 'SamsungKlimaCatalog::' + name in php:
+            texts.update(re.findall(STR, const(name)))
     if 'SamsungKlimaCatalog::FANS' in php:
         texts.update(re.findall(STR, const('FANS')) + re.findall(STR, const('SWINGS')))
         texts.update(re.findall(r"const GROUP_\w+\s*=\s*" + STR, catalog))

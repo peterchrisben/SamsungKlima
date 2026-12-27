@@ -167,7 +167,7 @@ check('Überblick Gerät', str_contains($f['elements'][0]['caption'], '● Verbu
 check('Panel Werte', item($f, 'ValuesPanel')['caption'] === 'Werte – 18 von 28 angelegt', item($f, 'ValuesPanel')['caption']);
 check('Zuordnung alles erkannt', item($f, 'MappingPanel')['caption'] === 'Zuordnung – alles erkannt', item($f, 'MappingPanel')['caption']);
 check('Assistent bleibt zu', item($f, 'SetupWizard')['visible'] === false && item($f, 'StartSetup') === null);
-check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 3) vom 27.12.2026'), end($f['actions'])['caption']);
+check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 4) vom 27.12.2026'), end($f['actions'])['caption']);
 IPS_RequestAction($dev, 'Select', 'all');
 $all = json_decode(Stub::$instances[$dev]->__formFields()['Values']['values'], true);
 check('Knopf „Alle“', count($all) === 28 && !in_array(false, array_column($all, 'Show'), true));
@@ -621,6 +621,54 @@ Stub::$objects[$old]['name'] = 'Meine Verbindung';
 Stub::$instances[$dev]->__setAttr('Signatures', json_encode(['Online' => 'alt']));
 IPS_ApplyChanges($dev);
 check('Verbindung neu als Zahl, Name bleibt', Stub::$objects[vid($dev, 'Online')]['vtype'] === 1 && val($dev, 'Online') === 1 && IPS_GetName(vid($dev, 'Online')) === 'Meine Verbindung');
+
+// ---------------------------------------------------------------- interface for connect2KNX
+$knx = fn(): array => json_decode($dev ? Stub::$instances[$dev]->GetKNXDescription() : '', true);
+$roles = fn(): array => array_column($knx()['variables'], 'role', 'ident');
+$knxRow = fn(string $ident): array => array_column($knx()['variables'], null, 'ident')[$ident] ?? [];
+setProp($dev, 'RoomSensor', $sensor);
+setProp($dev, 'Values', json_encode(array_map(fn(string $ident): array => ['Show' => true, 'Ident' => $ident], array_keys(SamsungKlimaCatalog::VALUES))));
+$description = $knx();
+check('KNX: Aufbau', $description['version'] === 1 && $description['device'] === 'Klimaanlage');
+check('KNX: jede Variable hat eine Rolle, außer den zwei Zeitpunkten', array_diff(array_keys(SamsungKlimaCatalog::VALUES), array_keys($roles())) === array_intersect(array_keys(SamsungKlimaCatalog::VALUES), ['LastData', 'Started']), array_diff(array_keys(SamsungKlimaCatalog::VALUES), array_keys($roles())));
+$allowed = ['switch', 'setpoint', 'mode', 'climate_mode', 'temperature', 'humidity', 'power', 'energy', 'current', 'voltage', 'number', 'state', 'status', 'text'];
+check('KNX: nur Rollen der Schnittstelle', array_diff($roles(), $allowed) === []);
+$types = ['switch' => 0, 'state' => 0, 'text' => 3, 'status' => 1, 'mode' => 1, 'climate_mode' => 1];
+check('KNX: Rolle passt zum Variablentyp', array_filter($roles(), fn(string $role, string $ident): bool => isset($types[$role]) && Stub::$objects[vid($dev, $ident)]['vtype'] !== $types[$role], ARRAY_FILTER_USE_BOTH) === []);
+check('KNX: Betriebsart', $knxRow('Mode') === ['ident' => 'Mode', 'role' => 'climate_mode', 'values' => ['Auto', 'Kühlen', 'Entfeuchten', 'Lüften', 'Heizen'], 'modes' => ['auto', 'cool', 'dry', 'fan', 'heat']], $knxRow('Mode'));
+check('KNX: Zahlen als Objekt, nicht als Liste', str_contains(Stub::$instances[$dev]->GetKNXDescription(), '"modes":{"0":"auto","1":"cool"') && str_contains(Stub::$instances[$dev]->GetKNXDescription(), '"values":{"0":"Offline","1":"Online","2":"Wird geprüft"}'));
+check('KNX: Abschalttimer mit Ersatzzahlen', $knxRow('OffTimer')['values'][480] === '8 Std' && $knxRow('OffTimer')['bus'] === [360 => 6, 480 => 8] && !array_intersect($knxRow('OffTimer')['bus'], array_keys($knxRow('OffTimer')['values'])));
+foreach ($knx()['variables'] as $row) {
+    $odd = array_filter(array_keys($row['values'] ?? []), fn(int $number): bool => ($row['bus'][$number] ?? $number) < 0 || ($row['bus'][$number] ?? $number) > 255);
+    if ($odd !== []) {
+        check('KNX: Zahlen 0–255 bei ' . $row['ident'], false, $odd);
+    }
+}
+$presets = $knxRow('Preset')['values'];
+receive($gw, EG . '/select/betriebsmodus/state', 'Auto');
+check('KNX: alle Voreinstellungen, egal welche Betriebsart', $knxRow('Preset')['values'] === $presets && $presets[9] === 'WindFree' && $presets[3] === 'Schnell', $presets);
+receive($gw, EG . '/climate/klimaanlage/preset/state', 'Party');
+check('KNX: eigene Voreinstellung ab 100', $knxRow('Preset')['values'][100] === 'Party');
+setProp($dev, 'Presets', implode(', ', array_map(fn(int $i): string => "Eigen $i", range(1, 200))));
+check('KNX: eigene Voreinstellungen nie über 255', max(array_keys($knxRow('Preset')['values'])) === 255);
+setProp($dev, 'Presets', SamsungKlimaCatalog::PRESET_DEFAULT);
+Stub::$instances[$dev]->__setAttr('Turbo', false);
+check('KNX: Turbo nur nach Meldung', !isset($knxRow('Fan')['values'][4]));
+Stub::$instances[$dev]->__setAttr('Turbo', true);
+check('KNX: Turbo gemeldet', $knxRow('Fan')['values'][4] === 'Turbo');
+$before = $roles();
+setProp($dev, 'AllowControl', false);
+check('KNX: Rollen unabhängig von der Freigabe', $roles() === array_diff_key($before, ['OffTimer' => 0, 'OffAt' => 0]));
+setProp($dev, 'AllowControl', true);
+setProp($dev, 'Values', json_encode([['Show' => false, 'Ident' => 'Swing']]));
+check('KNX: nur vorhandene Variablen', !isset($roles()['Swing']) && array_filter(array_keys($roles()), fn(string $ident): bool => vid($dev, $ident) === 0) === []);
+$objects = Stub::$objects;
+sent($gw);
+Stub::$instances[$dev]->GetKNXDescription();
+check('KNX: beschreibt nur', Stub::$objects === $objects && sent($gw) === []);
+$empty = Stub::CreateInstance('SamsungKlimaDevice');
+check('KNX: leer ohne Variablen', Stub::$instances[$empty]->GetKNXDescription() === '');
+check('KNX: nicht am Gateway und Konfigurator', !method_exists('SamsungKlimaGateway', 'GetKNXDescription') && !method_exists('SamsungKlimaConfigurator', 'GetKNXDescription'));
 
 check('Alle Texte übersetzt', Stub::$missingTranslations === [], array_keys(Stub::$missingTranslations));
 check('Kein Buffer zu groß', array_filter(Stub::$log, fn($l) => str_contains($l, '[WARNUNG] Buffer')) === []);

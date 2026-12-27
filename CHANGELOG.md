@@ -2,6 +2,14 @@
 
 ## Version 1.0
 
+### Build 4 (27.12.2026)
+
+#### Neu
+- Schnittstelle für connect2KNX: Wählt man ein Klimagerät im connect2KNX Device, ist je Variable gleich der passende KNX-Datentyp vorgeschlagen. Die Betriebsart wird ab connect2KNX Build 214 in beide Richtungen auf den KNX-Standard übersetzt.
+
+#### Dokumentation
+- Neuer Abschnitt „Verbindung mit KNX über connect2KNX“.
+
 ### Build 3 (27.12.2026)
 
 #### Neu

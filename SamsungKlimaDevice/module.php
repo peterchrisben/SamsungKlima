@@ -199,6 +199,44 @@ class SamsungKlimaDevice extends IPSModule
         return json_encode(SamsungKlimaVersion::Append($form), self::JSON_FLAGS);
     }
 
+    // ------------------------------------------------------------ interface for connect2KNX
+
+    /**
+     * Tells what the variables are, so that connect2KNX can suggest the data types. Only describes: changes nothing,
+     * no network. Empty without variables. The roles do not depend on whether control is allowed.
+     */
+    public function GetKNXDescription(): string
+    {
+        $variables = [];
+        foreach (SamsungKlimaCatalog::KNX_ROLES as $ident => $role) {
+            if (@$this->GetIDForIdent($ident) === false) {
+                continue;
+            }
+            $variable = ['ident' => $ident, 'role' => $role];
+            if (in_array($role, SamsungKlimaCatalog::KNX_ROLES_WITH_VALUES, true)) {
+                // Objects, otherwise JSON turns 0, 1, 2 … into a list without numbers
+                $variable['values'] = (object) $this->KNXValues($ident);
+            }
+            if ($role === 'climate_mode') {
+                $variable['modes'] = (object) SamsungKlimaCatalog::KNX_MODES;
+            }
+            if (isset(SamsungKlimaCatalog::KNX_BUS[$ident])) {
+                $variable['bus'] = (object) SamsungKlimaCatalog::KNX_BUS[$ident];
+            }
+            $variables[] = $variable;
+        }
+        return $variables === [] ? '' : json_encode(['version' => 1, 'device' => $this->Translate('Air conditioning'), 'variables' => $variables], self::JSON_FLAGS);
+    }
+
+    /** Numbers and texts as in the display. Presets: all of them, not only those of the current mode. */
+    private function KNXValues(string $ident): array
+    {
+        $bus = SamsungKlimaCatalog::KNX_BUS[$ident] ?? [];
+        return array_filter($this->Texts($ident, $ident === 'Fan'), static function (int $number) use ($bus): bool {
+            return $number <= SamsungKlimaCatalog::KNX_MAX || isset($bus[$number]);
+        }, ARRAY_FILTER_USE_KEY);
+    }
+
     // ------------------------------------------------------------ setup assistant (instances created by hand)
 
     /** Page "air conditioner": empty text = go on, else the text of the problem. */

@@ -68,6 +68,27 @@ final class SamsungKlimaCatalog
     /** Values only some ESPHome configurations have – not missed when they are not reported. */
     public const OPTIONAL = ['Light'];
 
+    /**
+     * What a variable is, for GetKNXDescription (interface of connect2KNX, version 1). Points in time stored as a
+     * number (LastData, Started) have no role there.
+     */
+    public const KNX_ROLES = [
+        'Power' => 'switch', 'Mode' => 'climate_mode', 'Target' => 'setpoint', 'Fan' => 'mode', 'Swing' => 'mode', 'Preset' => 'mode',
+        'DryComfort' => 'switch', 'Clean' => 'switch', 'Light' => 'switch', 'OffTimer' => 'mode', 'OffAt' => 'text',
+        'Room' => 'temperature', 'RoomExtern' => 'temperature', 'Humidity' => 'humidity', 'Outside' => 'temperature',
+        'EvaIn' => 'temperature', 'EvaOut' => 'temperature',
+        'PowerNow' => 'power', 'Energy' => 'energy', 'Current' => 'current', 'Voltage' => 'voltage',
+        'Online' => 'status', 'State' => 'status', 'Stale' => 'state', 'ErrorCode' => 'number', 'Signal' => 'number',
+        'OutdoorMode' => 'text', 'OutdoorHeat' => 'text', 'Version' => 'text', 'Address' => 'text'
+    ];
+    /** Roles that come with the meaning of the numbers. */
+    public const KNX_ROLES_WITH_VALUES = ['mode', 'status', 'climate_mode'];
+    /** Our modes in the words of the interface. */
+    public const KNX_MODES = [0 => 'auto', 1 => 'cool', 2 => 'dry', 3 => 'fan', 4 => 'heat'];
+    /** Numbers that do not fit on the bus (0–255) => replacement: 6 and 8 hours of the switch-off timer. */
+    public const KNX_BUS = ['OffTimer' => [360 => 6, 480 => 8]];
+    public const KNX_MAX = 255;
+
     /** Values the ESP sends about itself – they say nothing about data of the air conditioner. */
     public const ESP_VALUES = ['Started', 'Version', 'Address', 'Signal'];
     public const ESP_ENTITIES = ['sensor/mac-adresse', 'sensor/wlan_ssid', 'sensor/wlan_bssid', 'sensor/mac_address', 'sensor/ssid', 'sensor/bssid'];

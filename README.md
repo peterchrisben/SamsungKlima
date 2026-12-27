@@ -2,7 +2,7 @@
 
 Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 am Gerätebus F1/F2. Der ESP läuft mit **ESPHome** und schickt alle Werte per MQTT an Symcon – lokal, ohne Samsung-Cloud und ohne SmartThings-Abo.
 
-**Aktuelle Version:** 1.0 (Build 3)
+**Aktuelle Version:** 1.0 (Build 4)
 
 ## Inhalt
 
@@ -15,9 +15,10 @@ Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 
 7. [Externer Raumfühler](#7-externer-raumfühler)
 8. [Push-Nachrichten](#8-push-nachrichten)
 9. [Betriebszustand, Abschalttimer, Archiv](#9-betriebszustand-abschalttimer-archiv)
-10. [PHP-Befehle](#10-php-befehle)
-11. [Fehlersuche](#11-fehlersuche)
-12. [Lizenz und Markenhinweis](#12-lizenz-und-markenhinweis)
+10. [Verbindung mit KNX über connect2KNX](#10-verbindung-mit-knx-über-connect2knx)
+11. [PHP-Befehle](#11-php-befehle)
+12. [Fehlersuche](#12-fehlersuche)
+13. [Lizenz und Markenhinweis](#13-lizenz-und-markenhinweis)
 
 ## 1. Funktionsumfang
 
@@ -28,11 +29,12 @@ Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 
 | **Samsung Klima Gerät** | Gateway | ein Klimagerät: Werteliste, Steuerung, Variablen direkt darunter |
 
 - Kein Abfragen: Der ESP sendet von selbst.
-- Bis zu 27 Werte je Klimagerät, einzeln wählbar. Archivierte Variablen bleiben auch ohne Haken erhalten.
+- Bis zu 32 Werte je Klimagerät, einzeln wählbar. Archivierte Variablen bleiben auch ohne Haken erhalten.
 - Steuern nach Freigabe: Ein/Aus, Betriebsart, Solltemperatur, Lüfterstufe, Lamellen, Voreinstellung (WindFree, Eco …), Trocknen Komfort, automatische Reinigung.
 - Erkennt, wenn vom Klimagerät oder vom ESP nichts mehr kommt.
 - Zeigt auf Wunsch die Temperatur eines eigenen Raumfühlers.
 - Push-Nachrichten an Visualisierung oder Pushover.
+- Schnittstelle für connect2KNX.
 
 ## 2. Voraussetzungen
 
@@ -119,19 +121,32 @@ Gesendet wird einmal je Vorfall. Dass etwas wieder in Ordnung ist, steht nur in 
 
 **Archiv:** Das Modul speichert selbst keinen Verlauf. Für den Tagesverbrauch muss „Energieverbrauch“ als Zähler archiviert sein. Der Knopf „Benötigte Variablen archivieren“ schaltet das nach einer Rückfrage ein.
 
-## 10. PHP-Befehle
+## 10. Verbindung mit KNX über connect2KNX
+
+Ist das Modul connect2KNX installiert, wählt man dort im **connect2KNX Device** einfach das Klimagerät aus. Zu jeder Variable ist dann der passende Datentyp vorgeschlagen, nur die Gruppenadressen trägt man selbst ein. Bedienbar vom Bus aus ist, was in Symcon bedienbar ist, also erst nach „Steuerung freigeben“.
+
+- **Betriebsart:** connect2KNX übersetzt sie ab Build 214 in die KNX-Betriebsart (20.105) und zurück. Ein- und Ausschalten ist die eigene Variable „Ein/Aus“.
+- **Lüfterstufe, Lamellen, Voreinstellung, Verbindung, Betriebszustand:** gehen als Zahl auf den Bus. Was die Zahlen bedeuten, steht in connect2KNX im Zahnrad der Zeile.
+- **Ausschalten in:** in Minuten (30 bis 240). 6 Stunden sind auf dem Bus die 6, 8 Stunden die 8, weil dort nur Zahlen bis 255 gehen.
+- „Letzter Datenempfang“ und „ESP gestartet am“ gibt es für KNX nicht.
+
+Ohne connect2KNX hat das alles keine Wirkung.
+
+## 11. PHP-Befehle
 
 Werte ändern: `RequestAction($VariablenID, $Wert);`
 
 `SKLIMA_CreateConfigurator(int $InstanzID): int` – legt den Konfigurator am Gateway an und liefert seine ID.
 
-## 11. Fehlersuche
+`SKLIMAD_GetKNXDescription(int $InstanzID): string` – beschreibt die Variablen eines Klimageräts für connect2KNX (JSON), leer ohne Variablen. Ändert nichts.
+
+## 12. Fehlersuche
 
 - **Kein Klimagerät gefunden:** Broker-Adresse, Benutzer und Passwort in ESPHome prüfen. Im Debug des Gateways erscheinen die Meldungen erkannter Geräte.
 - **Wert fehlt:** In der Liste steht „nicht gemeldet“ → unter „Zuordnung“ nachsehen.
 - **Update angekommen?** Ganz unten in jedem Formular steht die installierte Version.
 
-## 12. Lizenz und Markenhinweis
+## 13. Lizenz und Markenhinweis
 
 CC BY-NC-SA 4.0, siehe [LICENSE](LICENSE). Autor: Peter Chrisben.
 

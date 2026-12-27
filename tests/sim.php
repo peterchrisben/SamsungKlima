@@ -167,7 +167,7 @@ check('Überblick Gerät', str_contains($f['elements'][0]['caption'], '● Verbu
 check('Panel Werte', item($f, 'ValuesPanel')['caption'] === 'Werte – 18 von 28 angelegt', item($f, 'ValuesPanel')['caption']);
 check('Zuordnung alles erkannt', item($f, 'MappingPanel')['caption'] === 'Zuordnung – alles erkannt', item($f, 'MappingPanel')['caption']);
 check('Assistent bleibt zu', item($f, 'SetupWizard')['visible'] === false && item($f, 'StartSetup') === null);
-check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 4) vom 27.12.2026'), end($f['actions'])['caption']);
+check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 5) vom 27.12.2026'), end($f['actions'])['caption']);
 IPS_RequestAction($dev, 'Select', 'all');
 $all = json_decode(Stub::$instances[$dev]->__formFields()['Values']['values'], true);
 check('Knopf „Alle“', count($all) === 28 && !in_array(false, array_column($all, 'Show'), true));
@@ -637,9 +637,10 @@ $types = ['switch' => 0, 'state' => 0, 'text' => 3, 'status' => 1, 'mode' => 1, 
 check('KNX: Rolle passt zum Variablentyp', array_filter($roles(), fn(string $role, string $ident): bool => isset($types[$role]) && Stub::$objects[vid($dev, $ident)]['vtype'] !== $types[$role], ARRAY_FILTER_USE_BOTH) === []);
 check('KNX: Betriebsart', $knxRow('Mode') === ['ident' => 'Mode', 'role' => 'climate_mode', 'values' => ['Auto', 'Kühlen', 'Entfeuchten', 'Lüften', 'Heizen'], 'modes' => ['auto', 'cool', 'dry', 'fan', 'heat']], $knxRow('Mode'));
 check('KNX: Zahlen als Objekt, nicht als Liste', str_contains(Stub::$instances[$dev]->GetKNXDescription(), '"modes":{"0":"auto","1":"cool"') && str_contains(Stub::$instances[$dev]->GetKNXDescription(), '"values":{"0":"Offline","1":"Online","2":"Wird geprüft"}'));
-check('KNX: Abschalttimer mit Ersatzzahlen', $knxRow('OffTimer')['values'][480] === '8 Std' && $knxRow('OffTimer')['bus'] === [360 => 6, 480 => 8] && !array_intersect($knxRow('OffTimer')['bus'], array_keys($knxRow('OffTimer')['values'])));
+check('KNX: Abschalttimer als Zeit in Minuten', $knxRow('OffTimer') === ['ident' => 'OffTimer', 'role' => 'number', 'dpt' => '7.006'], $knxRow('OffTimer'));
+check('KNX: keine Ersatzzahlen, eigener Datentyp nur beim Abschalttimer', array_column($knx()['variables'], 'bus') === [] && count(array_column($knx()['variables'], 'dpt')) === 1);
 foreach ($knx()['variables'] as $row) {
-    $odd = array_filter(array_keys($row['values'] ?? []), fn(int $number): bool => ($row['bus'][$number] ?? $number) < 0 || ($row['bus'][$number] ?? $number) > 255);
+    $odd = array_filter(array_keys($row['values'] ?? []), fn(int $number): bool => $number < 0 || $number > 255);
     if ($odd !== []) {
         check('KNX: Zahlen 0–255 bei ' . $row['ident'], false, $odd);
     }

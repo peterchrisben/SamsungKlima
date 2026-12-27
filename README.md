@@ -2,7 +2,7 @@
 
 Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 am Gerätebus F1/F2. Der ESP läuft mit **ESPHome** und schickt alle Werte per MQTT an Symcon – lokal, ohne Samsung-Cloud und ohne SmartThings-Abo.
 
-**Aktuelle Version:** 1.0 (Build 4)
+**Aktuelle Version:** 1.0 (Build 5)
 
 ## Inhalt
 
@@ -127,7 +127,7 @@ Ist das Modul connect2KNX installiert, wählt man dort im **connect2KNX Device**
 
 - **Betriebsart:** connect2KNX übersetzt sie ab Build 214 in die KNX-Betriebsart (20.105) und zurück. Ein- und Ausschalten ist die eigene Variable „Ein/Aus“.
 - **Lüfterstufe, Lamellen, Voreinstellung, Verbindung, Betriebszustand:** gehen als Zahl auf den Bus. Was die Zahlen bedeuten, steht in connect2KNX im Zahnrad der Zeile.
-- **Ausschalten in:** in Minuten (30 bis 240). 6 Stunden sind auf dem Bus die 6, 8 Stunden die 8, weil dort nur Zahlen bis 255 gehen.
+- **Ausschalten in:** Zeit in Minuten (7.006). Möglich sind 30, 60, 120, 180, 240, 360 und 480, mit 0 endet der Timer.
 - „Letzter Datenempfang“ und „ESP gestartet am“ gibt es für KNX nicht.
 
 Ohne connect2KNX hat das alles keine Wirkung.

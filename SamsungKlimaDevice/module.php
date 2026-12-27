@@ -220,8 +220,8 @@ class SamsungKlimaDevice extends IPSModule
             if ($role === 'climate_mode') {
                 $variable['modes'] = (object) SamsungKlimaCatalog::KNX_MODES;
             }
-            if (isset(SamsungKlimaCatalog::KNX_BUS[$ident])) {
-                $variable['bus'] = (object) SamsungKlimaCatalog::KNX_BUS[$ident];
+            if (isset(SamsungKlimaCatalog::KNX_TYPES[$ident])) {
+                $variable['dpt'] = SamsungKlimaCatalog::KNX_TYPES[$ident];
             }
             $variables[] = $variable;
         }
@@ -231,9 +231,8 @@ class SamsungKlimaDevice extends IPSModule
     /** Numbers and texts as in the display. Presets: all of them, not only those of the current mode. */
     private function KNXValues(string $ident): array
     {
-        $bus = SamsungKlimaCatalog::KNX_BUS[$ident] ?? [];
-        return array_filter($this->Texts($ident, $ident === 'Fan'), static function (int $number) use ($bus): bool {
-            return $number <= SamsungKlimaCatalog::KNX_MAX || isset($bus[$number]);
+        return array_filter($this->Texts($ident, $ident === 'Fan'), static function (int $number): bool {
+            return $number <= SamsungKlimaCatalog::KNX_MAX;
         }, ARRAY_FILTER_USE_KEY);
     }
 

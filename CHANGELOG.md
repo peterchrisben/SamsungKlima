@@ -2,6 +2,11 @@
 
 ## Version 1.0
 
+### Build 5 (27.12.2026)
+
+#### Geändert
+- connect2KNX: „Ausschalten in“ geht als Zeit in Minuten (7.006) auf den Bus, auch 360 und 480. Die Ersatzzahlen 6 und 8 entfallen. Wer die Variable mit Build 4 schon mit einer Gruppenadresse verbunden hat, stellt den Datentyp in connect2KNX und in der ETS um.
+
 ### Build 4 (27.12.2026)
 
 #### Neu

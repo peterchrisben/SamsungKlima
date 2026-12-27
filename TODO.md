@@ -18,6 +18,6 @@
 
 # Nächste Builds
 
-- Build 5: Fensterkontakte, Absenkung (für connect2KNX: Fenster offen = state, Absenkung = switch)
+- Build 6: Fensterkontakte, Absenkung (für connect2KNX: Fenster offen = state, Absenkung = switch)
 - Kachel (Tagesverbrauch nur aus dem Archiv von Symcon)
 - Später: weitere Verbindungswege

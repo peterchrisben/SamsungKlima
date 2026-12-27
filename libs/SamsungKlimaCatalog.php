@@ -74,7 +74,7 @@ final class SamsungKlimaCatalog
      */
     public const KNX_ROLES = [
         'Power' => 'switch', 'Mode' => 'climate_mode', 'Target' => 'setpoint', 'Fan' => 'mode', 'Swing' => 'mode', 'Preset' => 'mode',
-        'DryComfort' => 'switch', 'Clean' => 'switch', 'Light' => 'switch', 'OffTimer' => 'mode', 'OffAt' => 'text',
+        'DryComfort' => 'switch', 'Clean' => 'switch', 'Light' => 'switch', 'OffTimer' => 'number', 'OffAt' => 'text',
         'Room' => 'temperature', 'RoomExtern' => 'temperature', 'Humidity' => 'humidity', 'Outside' => 'temperature',
         'EvaIn' => 'temperature', 'EvaOut' => 'temperature',
         'PowerNow' => 'power', 'Energy' => 'energy', 'Current' => 'current', 'Voltage' => 'voltage',
@@ -85,8 +85,9 @@ final class SamsungKlimaCatalog
     public const KNX_ROLES_WITH_VALUES = ['mode', 'status', 'climate_mode'];
     /** Our modes in the words of the interface. */
     public const KNX_MODES = [0 => 'auto', 1 => 'cool', 2 => 'dry', 3 => 'fan', 4 => 'heat'];
-    /** Numbers that do not fit on the bus (0–255) => replacement: 6 and 8 hours of the switch-off timer. */
-    public const KNX_BUS = ['OffTimer' => [360 => 6, 480 => 8]];
+    /** Own data type instead of the one of the role: 7.006 = time in minutes. */
+    public const KNX_TYPES = ['OffTimer' => '7.006'];
+    /** Largest number of a selection on the bus (5.010). */
     public const KNX_MAX = 255;
 
     /** Values the ESP sends about itself – they say nothing about data of the air conditioner. */

@@ -2,6 +2,21 @@
 
 ## Version 1.0
 
+### Build 6 (27.12.2026)
+
+#### Neu
+- Fensterkontakte: Bei offenem Fenster nach einer Wartezeit ausschalten, herunterregeln oder nur lüften, danach wie vorher.
+- Absenkung: Schalter, der die Solltemperatur um eine einstellbare Gradzahl senkt (beim Kühlen erhöht).
+- Neue Werte „Absenkung“, „Sollwert am Gerät“ und „Fenster offen“, auch für connect2KNX.
+
+#### Geändert
+- Wird die Steuerung gesperrt, bleiben „Ausschalten in“ und „Schaltet aus um“ mit ihrer ID erhalten.
+- connect2KNX: „Ausschalten in“ wird als Dauer in Minuten angegeben (ab connect2KNX Build 217). Auf dem Bus ändert sich nichts.
+- Höchstens 156 eigene Voreinstellungen, damit jede Nummer auf den KNX-Bus passt.
+
+#### Behoben
+- Eine archivierte, abgewählte Variable blieb nach dem Sperren der Steuerung bedienbar.
+
 ### Build 5 (27.12.2026)
 
 #### Geändert

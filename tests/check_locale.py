@@ -42,7 +42,7 @@ def texts_of(php):
         texts.update(re.findall(STR, const('FANS')) + re.findall(STR, const('SWINGS')))
         texts.update(re.findall(r"const GROUP_\w+\s*=\s*" + STR, catalog))
         texts.update(m for m in re.findall(r"self::GROUP_\w+, " + STR, catalog))
-        texts.update(['Room %s', 'Target %s'])
+        texts.update(['Room %s'])
     return {t.replace("\\'", "'") for t in texts}
 
 

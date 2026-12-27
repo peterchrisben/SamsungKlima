@@ -36,6 +36,7 @@ final class SamsungKlimaCatalog
         'Light'       => [self::GROUP_OPERATION, 'Display light', VARIABLETYPE_BOOLEAN, 'onoff', 18, true, ['switch/display_light', 'switch/display', 'switch/displaybeleuchtung', 'switch/beleuchtung']], // only if reported
         'OffTimer'    => [self::GROUP_OPERATION, 'Switch off in', VARIABLETYPE_INTEGER, 'offtimer', 19, true, []], // only with control
         'OffAt'       => [self::GROUP_OPERATION, 'Switches off at', VARIABLETYPE_STRING, 'text', 20, true, []],
+        'Setback'     => [self::GROUP_OPERATION, 'Setback', VARIABLETYPE_BOOLEAN, 'onoff', 21, true, []], // only if set up
 
         'Room'        => [self::GROUP_MEASURE, 'Room temperature', VARIABLETYPE_FLOAT, 'temp', 30, true, ['sensor/raumtemperatur', 'sensor/room_temperature', '@current_temperature']],
         'RoomExtern'  => [self::GROUP_MEASURE, 'Room temperature external', VARIABLETYPE_FLOAT, 'temp', 35, true, []], // only with an own sensor
@@ -43,6 +44,7 @@ final class SamsungKlimaCatalog
         'Outside'     => [self::GROUP_MEASURE, 'Outside temperature', VARIABLETYPE_FLOAT, 'temp', 32, true, ['sensor/au__entemperatur', 'sensor/aussentemperatur', 'sensor/outdoor_temperature']],
         'EvaIn'       => [self::GROUP_MEASURE, 'Evaporator inlet', VARIABLETYPE_FLOAT, 'temp', 33, false, ['sensor/verdampfer_eintritt', 'sensor/indoor_eva_in_temperature']],
         'EvaOut'      => [self::GROUP_MEASURE, 'Evaporator outlet', VARIABLETYPE_FLOAT, 'temp', 34, false, ['sensor/verdampfer_austritt', 'sensor/indoor_eva_out_temperature']],
+        'UnitTarget'  => [self::GROUP_MEASURE, 'Setpoint at the unit', VARIABLETYPE_FLOAT, 'target', 36, true, []], // only with setback or turning down
 
         'PowerNow'    => [self::GROUP_ENERGY, 'Current power', VARIABLETYPE_FLOAT, 'watt', 40, true, ['sensor/momentanleistung', 'sensor/outdoor_instantaneous_power']],
         'Energy'      => [self::GROUP_ENERGY, 'Energy consumption', VARIABLETYPE_FLOAT, 'kwh', 41, true, ['sensor/energieverbrauch', 'sensor/outdoor_cumulative_energy']],
@@ -53,6 +55,7 @@ final class SamsungKlimaCatalog
         'State'       => [self::GROUP_DEVICE, 'Operating state', VARIABLETYPE_INTEGER, 'state', 59, true, []], // from power, mode and outdoor unit
         'LastData'    => [self::GROUP_DEVICE, 'Last data received', VARIABLETYPE_INTEGER, 'time', 61, true, []],
         'Stale'       => [self::GROUP_DEVICE, 'Measurements outdated', VARIABLETYPE_BOOLEAN, 'yesno', 62, true, []],
+        'WindowOpen'  => [self::GROUP_DEVICE, 'Window open', VARIABLETYPE_BOOLEAN, 'yesno', 70, true, []], // only with contacts
         'ErrorCode'   => [self::GROUP_DEVICE, 'Error code outdoor unit', VARIABLETYPE_INTEGER, 'number', 63, true, ['sensor/fehlercode_au__enger__t', 'sensor/fehlercode_aussengeraet', 'sensor/error_code']],
         'OutdoorMode' => [self::GROUP_DEVICE, 'Operation outdoor unit', VARIABLETYPE_STRING, 'text', 64, false, ['sensor/au__enger__t_betriebsmodus', 'sensor/outdoor_operation_odu_mode']],
         'OutdoorHeat' => [self::GROUP_DEVICE, 'Heating/cooling outdoor unit', VARIABLETYPE_STRING, 'text', 65, false, ['sensor/au__enger__t_heiz-k__hlstatus', 'sensor/outdoor_operation_heatcool']],
@@ -63,7 +66,7 @@ final class SamsungKlimaCatalog
     ];
 
     /** Values that can be changed. */
-    public const CONTROLS = ['Power', 'Mode', 'Target', 'Fan', 'Swing', 'Preset', 'DryComfort', 'Clean', 'Light', 'OffTimer'];
+    public const CONTROLS = ['Power', 'Mode', 'Target', 'Fan', 'Swing', 'Preset', 'DryComfort', 'Clean', 'Light', 'OffTimer', 'Setback'];
 
     /** Values only some ESPHome configurations have – not missed when they are not reported. */
     public const OPTIONAL = ['Light'];
@@ -74,21 +77,19 @@ final class SamsungKlimaCatalog
      */
     public const KNX_ROLES = [
         'Power' => 'switch', 'Mode' => 'climate_mode', 'Target' => 'setpoint', 'Fan' => 'mode', 'Swing' => 'mode', 'Preset' => 'mode',
-        'DryComfort' => 'switch', 'Clean' => 'switch', 'Light' => 'switch', 'OffTimer' => 'number', 'OffAt' => 'text',
+        'DryComfort' => 'switch', 'Clean' => 'switch', 'Light' => 'switch', 'OffTimer' => 'duration', 'OffAt' => 'text', 'Setback' => 'switch',
         'Room' => 'temperature', 'RoomExtern' => 'temperature', 'Humidity' => 'humidity', 'Outside' => 'temperature',
-        'EvaIn' => 'temperature', 'EvaOut' => 'temperature',
+        'EvaIn' => 'temperature', 'EvaOut' => 'temperature', 'UnitTarget' => 'temperature',
         'PowerNow' => 'power', 'Energy' => 'energy', 'Current' => 'current', 'Voltage' => 'voltage',
-        'Online' => 'status', 'State' => 'status', 'Stale' => 'state', 'ErrorCode' => 'number', 'Signal' => 'number',
+        'Online' => 'status', 'State' => 'status', 'Stale' => 'state', 'WindowOpen' => 'state', 'ErrorCode' => 'number', 'Signal' => 'number',
         'OutdoorMode' => 'text', 'OutdoorHeat' => 'text', 'Version' => 'text', 'Address' => 'text'
     ];
     /** Roles that come with the meaning of the numbers. */
     public const KNX_ROLES_WITH_VALUES = ['mode', 'status', 'climate_mode'];
     /** Our modes in the words of the interface. */
     public const KNX_MODES = [0 => 'auto', 1 => 'cool', 2 => 'dry', 3 => 'fan', 4 => 'heat'];
-    /** Own data type instead of the one of the role: 7.006 = time in minutes. */
-    public const KNX_TYPES = ['OffTimer' => '7.006'];
-    /** Largest number of a selection on the bus (5.010). */
-    public const KNX_MAX = 255;
+    /** Units the display does not show. */
+    public const KNX_UNITS = ['OffTimer' => 'min'];
 
     /** Values the ESP sends about itself – they say nothing about data of the air conditioner. */
     public const ESP_VALUES = ['Started', 'Version', 'Address', 'Signal'];
@@ -160,12 +161,48 @@ final class SamsungKlimaCatalog
         'longreach' => 6, 'long reach' => 6, 'eco' => 7, 'windfree' => 9
     ];
     public const PRESET_OWN = 100;
+    /** Selections go to the KNX bus as a number up to 255 – so many own presets are possible. */
+    public const PRESET_OWN_MAX = 156;
     /** "Schnellkühlung" also heats – shown as "Schnell", sent as named in ESPHome. */
     public const PRESET_FAST = 3;
     /** Mode => presets the Samsung app offers in it (AR70F18C1AWNEU, Stefan71, 26.12.2026). */
     public const PRESETS_OF_MODE = [0 => [], 1 => [1, 2, 3, 7, 9], 2 => [9], 3 => [9], 4 => [1, 2, 3, 7]];
     /** Presets the table above says something about; others are always offered. */
     public const PRESETS_KNOWN = [1, 2, 3, 7, 9];
+
+    /** Setting "When a window is open". */
+    public const WINDOW_OFF = 0;
+    public const WINDOW_LOW = 1;
+    public const WINDOW_FAN = 2;
+    public const WINDOW_MULTI = 3;
+    /** What the module did for an open window; BY_WINDOW_WAIT: closed again, but the unit is off – mode follows when it runs. */
+    public const BY_WINDOW_OFF = 'off';
+    public const BY_WINDOW_LOW = 'low';
+    public const BY_WINDOW_FAN = 'fan';
+    public const BY_WINDOW_WAIT = 'wait';
+    /** Nothing (any more): the unit was off, or somebody switched it by hand. Until all windows are closed. */
+    public const BY_HAND = 'hand';
+    /** Texts of contacts that mean open. */
+    public const OPEN_WORDS = ['offen', 'geöffnet', 'gekippt', 'open', 'opened', 'tilted', 'true', 'on', 'yes', 'ja'];
+    /** Seconds in which the unit may still report the state before a command. */
+    public const COMMAND_GRACE = 30;
+    /** Seconds after which fan speed and preset are compared once the unit runs again. */
+    public const RESTORE_AFTER = 10;
+
+    /** What to do in this mode. "Auto" heats or cools as it likes, so there is no direction to turn it down in. */
+    public static function WindowAction(int $setting, ?int $mode): string
+    {
+        if ($setting === self::WINDOW_OFF || $mode === null) {
+            return self::BY_WINDOW_OFF;
+        }
+        if ($mode === 3) {
+            return self::BY_HAND; // only a fan already
+        }
+        if ($setting === self::WINDOW_FAN || ($setting === self::WINDOW_MULTI && in_array($mode, [1, 2], true))) {
+            return self::BY_WINDOW_FAN;
+        }
+        return $mode === 0 ? self::BY_WINDOW_OFF : self::BY_WINDOW_LOW;
+    }
 
     /**
      * Text of an MQTT message. The MQTT server hands over every byte as a character of its own, so "ü" arrives as

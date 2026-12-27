@@ -77,6 +77,151 @@
         },
         {
             "type": "ExpansionPanel",
+            "name": "WindowPanel",
+            "caption": "Window contacts – not used",
+            "items": [
+                {
+                    "type": "List",
+                    "name": "WindowContacts",
+                    "caption": "Yes/no contacts",
+                    "rowCount": 3,
+                    "add": true,
+                    "delete": true,
+                    "columns": [
+                        {
+                            "caption": "Variable",
+                            "name": "VariableID",
+                            "width": "auto",
+                            "add": 0,
+                            "edit": {
+                                "type": "SelectVariable",
+                                "validVariableTypes": [
+                                    0
+                                ]
+                            }
+                        },
+                        {
+                            "caption": "Reversed (true = closed)",
+                            "name": "Inverted",
+                            "width": "220px",
+                            "add": false,
+                            "edit": {
+                                "type": "CheckBox"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "type": "List",
+                    "name": "WindowValueContacts",
+                    "caption": "Contacts with several states",
+                    "rowCount": 3,
+                    "add": true,
+                    "delete": true,
+                    "columns": [
+                        {
+                            "caption": "Variable",
+                            "name": "VariableID",
+                            "width": "auto",
+                            "add": 0,
+                            "edit": {
+                                "type": "SelectVariable",
+                                "validVariableTypes": [
+                                    1,
+                                    2,
+                                    3
+                                ]
+                            }
+                        },
+                        {
+                            "caption": "Open at value",
+                            "name": "OpenValues",
+                            "width": "220px",
+                            "add": "",
+                            "edit": {
+                                "type": "ValidationTextBox"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "type": "Label",
+                    "caption": "Separate several values with commas. Empty = every number above 0 or a text such as \"offen\" or \"gekippt\".",
+                    "italic": true
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "NumberSpinner",
+                            "name": "WindowDelay",
+                            "caption": "Waiting time (seconds)",
+                            "minimum": 0,
+                            "maximum": 3600,
+                            "width": "220px"
+                        },
+                        {
+                            "type": "Select",
+                            "name": "WindowAction",
+                            "caption": "When a window is open",
+                            "width": "360px",
+                            "onChange": "IPS_RequestAction($id, 'WindowHint', $WindowAction);",
+                            "options": [
+                                {
+                                    "caption": "Switch off",
+                                    "value": 0
+                                },
+                                {
+                                    "caption": "Only turn down",
+                                    "value": 1
+                                },
+                                {
+                                    "caption": "Switch to fan only",
+                                    "value": 2
+                                },
+                                {
+                                    "caption": "Cooling: fan only, heating: turn down",
+                                    "value": 3
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "type": "Label",
+                    "name": "WindowHint",
+                    "caption": "",
+                    "italic": true
+                },
+                {
+                    "type": "Label",
+                    "caption": "Needs \"Allow control\".",
+                    "italic": true
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "name": "SetbackPanel",
+            "caption": "Setback – not used",
+            "items": [
+                {
+                    "type": "NumberSpinner",
+                    "name": "SetbackDelta",
+                    "caption": "Set back by (°C)",
+                    "minimum": 0,
+                    "maximum": 10,
+                    "width": "220px"
+                },
+                {
+                    "type": "Label",
+                    "caption": "0 = not used. The target temperature is lowered when heating and raised when cooling and drying. Nothing happens in \"Auto\" and \"Fan only\". It is switched with the variable \"Setback\", e.g. by a weekly schedule. Needs \"Allow control\".",
+                    "italic": true
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
             "name": "ValuesPanel",
             "caption": "Values",
             "expanded": true,

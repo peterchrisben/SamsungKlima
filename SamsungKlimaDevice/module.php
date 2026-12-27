@@ -16,11 +16,13 @@ require_once __DIR__ . '/../libs/SamsungKlimaGUID.php';
 require_once __DIR__ . '/../libs/SamsungKlimaCatalog.php';
 require_once __DIR__ . '/../libs/SamsungKlimaReferences.php';
 require_once __DIR__ . '/../libs/SamsungKlimaPush.php';
+require_once __DIR__ . '/../libs/SamsungKlimaComfort.php';
 
 class SamsungKlimaDevice extends IPSModule
 {
     use SamsungKlimaReferences;
     use SamsungKlimaPush;
+    use SamsungKlimaComfort;
 
     private const STATUS_NO_GATEWAY = 201;
     private const STATUS_OFFLINE = 202;
@@ -69,6 +71,7 @@ class SamsungKlimaDevice extends IPSModule
 
         $this->RegisterPropertyInteger('RoomSensor', 0);      // own temperature variable, only for the display
         $this->RegisterPushProperties();
+        $this->RegisterComfort();
 
         $this->RegisterAttributeInteger('LastError', 0);      // error code already reported, 0 = none
         $this->RegisterAttributeString('Signatures', '{}');   // ident => md5 of type and display, to update only on change
@@ -90,12 +93,13 @@ class SamsungKlimaDevice extends IPSModule
         $this->data = null;
         $this->selection = null;
         $this->mapping = null;
+        $this->contacts = null;
         $this->RegisterMessage(0, IPS_KERNELSTARTED);
         // Created by the configurator, the instance is often connected to the gateway only after ApplyChanges
         $this->RegisterMessage($this->InstanceID, FM_CONNECT);
         $this->RegisterMessage($this->InstanceID, FM_DISCONNECT);
         $this->WatchGateway();
-        $this->WatchSensor();
+        $this->WatchVariables();
 
         $topic = $this->Topic();
         $this->SetReceiveDataFilter('.*"Key":"(' . ($topic === '' ? '-none-' : md5($topic) . '|all') . ')".*');
@@ -109,6 +113,9 @@ class SamsungKlimaDevice extends IPSModule
         if (!$this->ReadPropertyBoolean('AllowControl')) {
             $this->WriteAttributeInteger('OffMinutes', 0);
             $this->WriteAttributeInteger('OffTime', 0);
+        }
+        if (!$this->ReadPropertyBoolean('AllowControl') || $this->ReadPropertyInteger('SetbackDelta') <= 0) {
+            $this->WriteAttributeBoolean('SetbackOn', false);
         }
         $this->ArmOffTimer();
         $this->Activate();
@@ -125,6 +132,9 @@ class SamsungKlimaDevice extends IPSModule
             case VM_UPDATE:
                 if ($SenderID === $this->RoomSensor()) {
                     $this->StoreValue('RoomExtern');
+                }
+                if (in_array($SenderID, array_column($this->Contacts(), 'id'), true)) {
+                    $this->EvaluateWindows();
                 }
                 break;
             case IM_CHANGESTATUS:
@@ -156,6 +166,7 @@ class SamsungKlimaDevice extends IPSModule
         switch ($Ident) {
             case 'Check':
                 $this->Check();
+                $this->CheckComfort();
                 return;
             case 'Verify':
                 $this->VerifyPending();
@@ -178,6 +189,9 @@ class SamsungKlimaDevice extends IPSModule
             case 'OpenWizard':
                 $this->UpdateFormField('SetupWizard', 'visible', true);
                 return;
+        }
+        if ($this->HandleComfortAction((string) $Ident, $Value)) {
+            return;
         }
         if ($this->HandlePushAction((string) $Ident, is_string($Value) ? $Value : '')) {
             return;
@@ -214,26 +228,18 @@ class SamsungKlimaDevice extends IPSModule
             }
             $variable = ['ident' => $ident, 'role' => $role];
             if (in_array($role, SamsungKlimaCatalog::KNX_ROLES_WITH_VALUES, true)) {
-                // Objects, otherwise JSON turns 0, 1, 2 … into a list without numbers
-                $variable['values'] = (object) $this->KNXValues($ident);
+                // Always all presets, not only those of the current mode. Objects, otherwise JSON turns 0, 1, 2 … into a list without numbers
+                $variable['values'] = (object) $this->Texts($ident, $ident === 'Fan');
             }
             if ($role === 'climate_mode') {
                 $variable['modes'] = (object) SamsungKlimaCatalog::KNX_MODES;
             }
-            if (isset(SamsungKlimaCatalog::KNX_TYPES[$ident])) {
-                $variable['dpt'] = SamsungKlimaCatalog::KNX_TYPES[$ident];
+            if (isset(SamsungKlimaCatalog::KNX_UNITS[$ident])) {
+                $variable['unit'] = SamsungKlimaCatalog::KNX_UNITS[$ident];
             }
             $variables[] = $variable;
         }
         return $variables === [] ? '' : json_encode(['version' => 1, 'device' => $this->Translate('Air conditioning'), 'variables' => $variables], self::JSON_FLAGS);
-    }
-
-    /** Numbers and texts as in the display. Presets: all of them, not only those of the current mode. */
-    private function KNXValues(string $ident): array
-    {
-        return array_filter($this->Texts($ident, $ident === 'Fan'), static function (int $number): bool {
-            return $number <= SamsungKlimaCatalog::KNX_MAX;
-        }, ARRAY_FILTER_USE_KEY);
     }
 
     // ------------------------------------------------------------ setup assistant (instances created by hand)
@@ -293,6 +299,7 @@ class SamsungKlimaDevice extends IPSModule
         $this->EndOffTimerWhenOff();
         $this->CheckErrorCode();
         $this->Check();
+        $this->ReviewComfort();
     }
 
     private function WatchGateway(): void
@@ -311,21 +318,19 @@ class SamsungKlimaDevice extends IPSModule
         $this->SetBuffer('Gateway', (string) $now);
     }
 
-    /** Follows the own room sensor and forgets the one used before. */
-    private function WatchSensor(): void
+    /** Follows room sensor and window contacts and forgets the ones used before. */
+    private function WatchVariables(): void
     {
-        $before = (int) $this->GetBuffer('Sensor');
-        $now = $this->RoomSensor();
-        if ($before !== $now) {
-            if ($before > 0) {
-                $this->UnregisterMessage($before, VM_UPDATE);
-            }
-            if ($now > 0) {
-                $this->RegisterMessage($now, VM_UPDATE);
-            }
-            $this->SetBuffer('Sensor', (string) $now);
+        $before = json_decode($this->GetBuffer('Watched'), true) ?: [];
+        $now = array_values(array_unique(array_filter(array_merge([$this->RoomSensor()], array_column($this->Contacts(), 'id')))));
+        foreach (array_diff($before, $now) as $id) {
+            $this->UnregisterMessage($id, VM_UPDATE);
         }
-        $this->SyncReferences([$now]);
+        foreach (array_diff($now, $before) as $id) {
+            $this->RegisterMessage($id, VM_UPDATE);
+        }
+        $this->SetBuffer('Watched', json_encode($now));
+        $this->SyncReferences($now);
     }
 
     private function RoomSensor(): int
@@ -397,6 +402,9 @@ class SamsungKlimaDevice extends IPSModule
             $this->Check();
             return;
         }
+        if ($this->Source('Target') === $entity) {
+            $this->TargetReported();
+        }
         // A new preset or "Turbo" extends the selection list, the mode decides which presets are offered
         if ($this->NoteSpecials() || in_array($entity, [$this->Source('Mode'), $this->Source('Preset'), $this->Source('DryComfort')], true)) {
             $this->MaintainValues();
@@ -417,6 +425,7 @@ class SamsungKlimaDevice extends IPSModule
         if ($this->Source('Power') === $entity) {
             $this->EndOffTimerWhenOff();
         }
+        $this->ComfortReported($entity);
         if ($this->Source('ErrorCode') === $entity) {
             $this->CheckErrorCode();
         }
@@ -433,8 +442,8 @@ class SamsungKlimaDevice extends IPSModule
     {
         $changed = false;
         $preset = trim((string) $this->Raw('Preset'));
-        if ($preset !== '' && mb_strtolower($preset) !== 'none' && !isset($this->PresetNumbers()[mb_strtolower($preset)])) {
-            $seen = $this->ReadJson('SeenPresets');
+        $seen = $this->ReadJson('SeenPresets');
+        if ($preset !== '' && mb_strtolower($preset) !== 'none' && !in_array($preset, $seen, true) && !isset($this->PresetNumbers()[mb_strtolower($preset)])) {
             $seen[] = $preset;
             $this->WriteAttributeString('SeenPresets', json_encode($seen, self::JSON_FLAGS));
             $changed = true;
@@ -453,6 +462,7 @@ class SamsungKlimaDevice extends IPSModule
     /** Entity a value comes from, null = not reported. */
     private function Source(string $ident): ?string
     {
+        $ident = $ident === 'UnitTarget' ? 'Target' : $ident; // the same value, see SamsungKlimaComfort
         return SamsungKlimaCatalog::Resolve($ident, $this->Data()['Entities'], $this->Mapping());
     }
 
@@ -502,6 +512,16 @@ class SamsungKlimaDevice extends IPSModule
                 return $this->IsStale();
             case 'RoomExtern':
                 return $this->SensorValue();
+            case 'Setback':
+                return $this->ReadAttributeBoolean('SetbackOn');
+            case 'WindowOpen':
+                return $this->Contacts() === [] ? null : $this->WindowIsOpen();
+            case 'Target':
+                $base = $this->TargetState()['base'];
+                if ($base > 0) {
+                    return (float) $base; // the unit has another one for the moment
+                }
+                break;
         }
         if ($raw === null || trim($raw) === '') {
             return null;
@@ -747,8 +767,8 @@ class SamsungKlimaDevice extends IPSModule
         $before = $signatures;
         foreach (SamsungKlimaCatalog::VALUES as $ident => [, $name, $type, , $position]) {
             $id = @$this->GetIDForIdent($ident);
-            if (!$this->IsShown($ident)) {
-                if ($id !== false && !$this->IsArchived($ident)) {
+            if (!$this->IsShown($ident) && !$this->IsArchived($ident)) {
+                if ($id !== false) {
                     $this->UnregisterVariable($ident);
                     unset($signatures[$ident]);
                 }
@@ -793,6 +813,9 @@ class SamsungKlimaDevice extends IPSModule
         }
         if ($ident === 'OffTimer' || $ident === 'OffAt') {
             return $this->Source('Power') !== null;
+        }
+        if ($ident === 'UnitTarget' || $ident === 'Setback') {
+            return $this->Source('Target') !== null;
         }
         return SamsungKlimaCatalog::VALUES[$ident][6] === [] || $this->Source($ident) !== null;
     }
@@ -893,7 +916,8 @@ class SamsungKlimaDevice extends IPSModule
                 $names[mb_strtolower($name)] ??= $name;
             }
         }
-        return array_values($names);
+        $own = array_slice(array_diff_key($names, SamsungKlimaCatalog::PRESET_NUMBERS), SamsungKlimaCatalog::PRESET_OWN_MAX);
+        return array_values(array_diff_key($names, $own));
     }
 
     /** Preset in lower case => number of the variable. */
@@ -1056,7 +1080,8 @@ class SamsungKlimaDevice extends IPSModule
     /** Switched off in another way: the timer must not end the next run. */
     private function EndOffTimerWhenOff(): void
     {
-        if ($this->ReadAttributeInteger('OffTime') > 0 && $this->Convert('Power', $this->Raw('Power')) === false) {
+        // Off because of an open window: it runs on, the unit may be switched on again
+        if ($this->ReadAttributeInteger('OffTime') > 0 && $this->Window() !== SamsungKlimaCatalog::BY_WINDOW_OFF && $this->Convert('Power', $this->Raw('Power')) === false) {
             $this->StoreOffTimer(0, 0);
         }
     }
@@ -1067,6 +1092,10 @@ class SamsungKlimaDevice extends IPSModule
         if ($time === 0 || time() < $time) {
             $this->ArmOffTimer();
             return;
+        }
+        if ($this->Window() === SamsungKlimaCatalog::BY_WINDOW_OFF) {
+            $this->SetWindow(SamsungKlimaCatalog::BY_HAND); // stays off when the windows are closed
+            $this->WriteAttributeString('Before', '{}');
         }
         try {
             if ($this->Convert('Power', $this->Raw('Power')) !== false) {
@@ -1089,6 +1118,16 @@ class SamsungKlimaDevice extends IPSModule
         if (!$this->ReadPropertyBoolean('AllowControl')) {
             throw new Exception($this->Translate('Control is not allowed. Switch on "Allow control" in the instance first.'));
         }
+        if ($ident === 'Target' && $this->SetNormalTarget($value)) {
+            return;
+        }
+        $this->Send($ident, $value);
+        $this->ChangedByUser($ident);
+    }
+
+    /** Command to the unit, checked by the value it reports afterwards. */
+    private function Send(string $ident, $value): void
+    {
         $path = $this->Source($ident);
         if ($path === null) {
             throw new Exception($this->Translate('The air conditioner does not report this value, so it cannot be changed.'));
@@ -1101,10 +1140,12 @@ class SamsungKlimaDevice extends IPSModule
         if (isset($answer['error'])) {
             throw new Exception((string) $answer['error']);
         }
-        if ($this->Convert($ident, $this->Raw($ident)) === $expected) {
-            return; // already so – the air conditioner need not report it again
-        }
         $pending = $this->Pending();
+        if ($this->Convert($ident, $this->Raw($ident)) === $expected) {
+            unset($pending[$ident]); // already so – the air conditioner need not report it again
+            $this->SavePending($pending);
+            return;
+        }
         $pending[$ident] = ['expected' => $expected, 'time' => time()];
         $this->SetBuffer('Pending', json_encode($pending));
         $this->SetTimerInterval('Verify', self::VERIFY_MS);
@@ -1127,6 +1168,7 @@ class SamsungKlimaDevice extends IPSModule
             case 'Light':
                 return [(bool) $value ? 'ON' : 'OFF', (bool) $value];
             case 'Target':
+            case 'UnitTarget':
                 $target = (int) round((float) $value);
                 if ($target < SamsungKlimaCatalog::TARGET_MIN || $target > SamsungKlimaCatalog::TARGET_MAX) {
                     throw new Exception(sprintf($this->Translate('The target temperature must be between %d and %d °C.'), SamsungKlimaCatalog::TARGET_MIN, SamsungKlimaCatalog::TARGET_MAX));
@@ -1275,11 +1317,27 @@ class SamsungKlimaDevice extends IPSModule
         switch ($ident) {
             case 'RoomExtern':
                 return $this->RoomSensor() > 0;
-            case 'OffTimer':
-            case 'OffAt':
-                return $this->ReadPropertyBoolean('AllowControl');
+            case 'WindowOpen':
+                return $this->Contacts() !== [];
+            case 'Setback':
+                if ($this->ReadPropertyInteger('SetbackDelta') <= 0) {
+                    return false;
+                }
+                break;
+            case 'UnitTarget':
+                $isLowering = $this->Contacts() !== [] && in_array($this->ReadPropertyInteger('WindowAction'), [SamsungKlimaCatalog::WINDOW_LOW, SamsungKlimaCatalog::WINDOW_MULTI], true);
+                if ($this->ReadPropertyInteger('SetbackDelta') <= 0 && !$isLowering) {
+                    return false;
+                }
+                break;
         }
-        return !in_array($ident, SamsungKlimaCatalog::OPTIONAL, true) || $this->Source($ident) !== null || @$this->GetIDForIdent($ident) !== false;
+        if (@$this->GetIDForIdent($ident) !== false) {
+            return true; // stays when control is locked, with its ID – other modules and links rely on it
+        }
+        if (in_array($ident, ['OffTimer', 'OffAt', 'Setback', 'UnitTarget'], true)) {
+            return $this->ReadPropertyBoolean('AllowControl');
+        }
+        return !in_array($ident, SamsungKlimaCatalog::OPTIONAL, true) || $this->Source($ident) !== null;
     }
 
     private function IsShown(string $ident): bool
@@ -1444,6 +1502,16 @@ class SamsungKlimaDevice extends IPSModule
                         ? $this->Translate('not used')
                         : ($value === null ? $this->Translate('no valid value') : $this->FormatValue('RoomExtern', $value)));
                     break;
+                case 'WindowPanel':
+                case 'SetbackPanel':
+                    if (!$hasTopic) {
+                        continue 2;
+                    }
+                    $item['caption'] = $item['name'] === 'WindowPanel' ? $this->WindowCaption() : $this->SetbackCaption();
+                    break;
+                case 'WindowHint':
+                    $item['caption'] = $this->WindowHint($this->ReadPropertyInteger('WindowAction'));
+                    break;
                 case 'PresetsOfMode':
                 case 'PresetsOfModeInfo':
                     if (!$hasTopic) {
@@ -1561,6 +1629,9 @@ class SamsungKlimaDevice extends IPSModule
             if (in_array($state, [SamsungKlimaCatalog::STATE_WAITING, SamsungKlimaCatalog::STATE_STARTING, SamsungKlimaCatalog::STATE_DEFROST], true)) {
                 $text .= ' (' . mb_strtolower($this->FormatValue('State', $state)) . ')';
             }
+            if (in_array($this->Window(), [SamsungKlimaCatalog::BY_WINDOW_OFF, SamsungKlimaCatalog::BY_WINDOW_FAN], true)) {
+                $text = sprintf($this->Translate('%s (window open)'), $power === false ? $this->Translate('Off') : $text);
+            }
             $parts[] = $text;
         }
         foreach (['Room' => 'Room %s', 'Target' => 'Target %s'] as $ident => $text) {
@@ -1571,7 +1642,7 @@ class SamsungKlimaDevice extends IPSModule
                     ? sprintf($this->Translate($text), $this->FormatValue('RoomExtern', $external))
                     : sprintf($this->Translate('Room %s (air conditioner %s)'), $this->FormatValue('RoomExtern', $external), $this->FormatValue($ident, $value));
             } elseif ($value !== null) {
-                $parts[] = sprintf($this->Translate($text), $this->FormatValue($ident, $value));
+                $parts[] = $ident === 'Target' ? $this->TargetText($value) : sprintf($this->Translate($text), $this->FormatValue($ident, $value));
             }
         }
         if ($this->DataTime() > 0) {

@@ -10,7 +10,11 @@
 | Archiv-Knopf | Rückfrage, danach ✓ und Archiv-Typ „Zähler“ | danach | offen (Build 3) |
 | Neustart Symcon | „Verbindung“ kurz „Wird geprüft“, dann Online, keine Offline-Meldung | danach | offen (Build 3) |
 | Darstellung | neue Variablen in der Symcon-App | danach | offen (Build 3) |
-| connect2KNX | Klimagerät im Device wählen: Datentypen vorgeschlagen, Betriebsart 20.105 in beide Richtungen | mit KNX-Anlage, connect2KNX ab Build 214 | offen (Build 4) |
+| connect2KNX: Beschreibung | `SKLIMAD_GetKNXDescription` per Skript abfragen, Text zurückschicken | nach dem Update | offen (Build 6) |
+| connect2KNX: Bus | Klimagerät im Device wählen, Betriebsart 20.105 in beide Richtungen | mit KNX-Anlage, connect2KNX ab Build 217 | offen (Build 4) |
+| Absenkung | an und aus, Fernbedienung dazwischen | nach dem Update | offen (Build 6) |
+| Fensterkontakt | aus/an, Lüften und zurück, Lüfterstufe und Voreinstellung wieder da | nach dem Update | offen (Build 6) |
+| Fensterkontakt beim Kühlen | herunterregeln, WindFree nach dem Lüften | im Sommer | offen (Build 6) |
 | Abtauen | Zustand „Taut ab“ | bei Frost | offen |
 | Fehlercode | Warnung und Push, wenn das Außengerät einen Code meldet | bei Gelegenheit | offen |
 | Display | sobald ESPHome „display_light“ hat | später | offen |
@@ -18,6 +22,5 @@
 
 # Nächste Builds
 
-- Build 6: Fensterkontakte, Absenkung (für connect2KNX: Fenster offen = state, Absenkung = switch)
 - Kachel (Tagesverbrauch nur aus dem Archiv von Symcon)
 - Später: weitere Verbindungswege

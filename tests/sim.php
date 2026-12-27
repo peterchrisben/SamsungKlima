@@ -167,7 +167,7 @@ check('Überblick Gerät', str_contains($f['elements'][0]['caption'], '● Verbu
 check('Panel Werte', item($f, 'ValuesPanel')['caption'] === 'Werte – 18 von 28 angelegt', item($f, 'ValuesPanel')['caption']);
 check('Zuordnung alles erkannt', item($f, 'MappingPanel')['caption'] === 'Zuordnung – alles erkannt', item($f, 'MappingPanel')['caption']);
 check('Assistent bleibt zu', item($f, 'SetupWizard')['visible'] === false && item($f, 'StartSetup') === null);
-check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 5) vom 27.12.2026'), end($f['actions'])['caption']);
+check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 6) vom 27.12.2026'), end($f['actions'])['caption']);
 IPS_RequestAction($dev, 'Select', 'all');
 $all = json_decode(Stub::$instances[$dev]->__formFields()['Values']['values'], true);
 check('Knopf „Alle“', count($all) === 28 && !in_array(false, array_column($all, 'Show'), true));
@@ -596,9 +596,11 @@ Stub::FireTimer($dev, 'Off');
 check('Nach einer Stunde aufgeben, mit Warnung', logs('Abschalttimer konnte das Klimagerät nicht ausschalten') === 1 && $offTimer() === 0);
 receive($gw, EG . '/status', 'online');
 RequestAction(vid($dev, 'OffTimer'), 30);
+$offIds = [vid($dev, 'OffTimer'), vid($dev, 'OffAt')];
 setProp($dev, 'AllowControl', false);
-check('Ohne Freigabe kein Timer', $offTimer() === 0 && vid($dev, 'OffTimer') === 0 && vid($dev, 'OffAt') === 0);
+check('Gesperrt: Timer beendet, Variablen bleiben, nicht bedienbar', $offTimer() === 0 && [vid($dev, 'OffTimer'), vid($dev, 'OffAt')] === $offIds && val($dev, 'OffTimer') === 0 && val($dev, 'OffAt') === '–' && Stub::$objects[$offIds[0]]['action'] === 0);
 setProp($dev, 'AllowControl', true);
+check('Wieder frei: gleiche ID, bedienbar', vid($dev, 'OffTimer') === $offIds[0] && Stub::$objects[$offIds[0]]['action'] === $dev);
 sent($gw);
 
 // ---------------------------------------------------------------- archive button
@@ -622,23 +624,323 @@ Stub::$instances[$dev]->__setAttr('Signatures', json_encode(['Online' => 'alt'])
 IPS_ApplyChanges($dev);
 check('Verbindung neu als Zahl, Name bleibt', Stub::$objects[vid($dev, 'Online')]['vtype'] === 1 && val($dev, 'Online') === 1 && IPS_GetName(vid($dev, 'Online')) === 'Meine Verbindung');
 
+// ---------------------------------------------------------------- window contacts and setback
+const DG = 'samsung/klima/dg/wohnzimmer';
+burst($gw, DG, ['switch/power/state' => 'ON', 'select/betriebsmodus/state' => 'Heat', 'number/solltemperatur/state' => '22.000000', 'climate/klimaanlage/preset/state' => 'Eco', 'climate/klimaanlage/fan_mode/state' => 'low']);
+$room = Stub::CreateInstance('SamsungKlimaDevice', ['Topic' => DG, 'AllowControl' => true], 0, $gw);
+buffer($room, 'Started', (string) (time() - 600));
+sent($gw);
+/** Commands since the last call as "path=payload"; the unit confirms them unless $isDeaf. */
+$did = function (bool $isDeaf = false) use ($gw): array {
+    $list = [];
+    foreach (sent($gw) as $message) {
+        $path = substr($message['Topic'], strlen(DG) + 1, -8);
+        $list[] = substr($path, strrpos($path, '/') + 1) . '=' . $message['Payload'];
+        if (!$isDeaf) {
+            receive($gw, DG . "/$path/state", $message['Payload']);
+        }
+    }
+    return $list;
+};
+$report = fn(string $path, string $value) => receive($gw, DG . "/$path/state", $value);
+$past = function (int $seconds = 100) use ($room): void { // commands of the module were some time ago
+    Stub::$instances[$room]->__setAttr('WindowAt', Stub::$instances[$room]->__getAttr('WindowAt') - $seconds);
+    $state = json_decode(Stub::$instances[$room]->__getAttr('TargetState'), true);
+    if (isset($state['at'])) {
+        $state['at'] -= $seconds;
+        Stub::$instances[$room]->__setAttr('TargetState', json_encode($state));
+    }
+};
+$timer = fn(string $name): int => Stub::$instances[$room]->__timers()[$name]['interval'];
+$overview = fn(): string => form($room)['elements'][0]['caption'];
+$targets = fn(): array => [val($room, 'Target'), val($room, 'UnitTarget')];
+
+check('Ab Werk nichts davon angelegt', vid($room, 'Setback') === 0 && vid($room, 'UnitTarget') === 0 && vid($room, 'WindowOpen') === 0);
+check('Abschnitte: nicht benutzt', item(form($room), 'WindowPanel')['caption'] === 'Fensterkontakte – nicht benutzt' && item(form($room), 'SetbackPanel')['caption'] === 'Absenkung – nicht benutzt');
+check('Absenkung ohne Gradzahl abgelehnt', str_contains(failure(fn() => IPS_RequestAction($room, 'Setback', true)), 'um wie viel Grad'));
+
+// setback
+setProp($room, 'SetbackDelta', 2);
+check('Absenkung angelegt, aus', val($room, 'Setback') === false && $targets() === [22.0, 22.0] && $did() === []);
+RequestAction(vid($room, 'Setback'), true);
+check('Heizen: gesenkt, Solltemperatur bleibt', $did() === ['solltemperatur=20'] && $targets() === [22.0, 20.0], $targets());
+check('Überblick abgesenkt', str_contains($overview(), 'Soll 22 °C, abgesenkt auf 20 °C') && item(form($room), 'SetbackPanel')['caption'] === 'Absenkung – um 2 °C, gerade an', $overview());
+IPS_ApplyChanges($room);
+IPS_RequestAction($room, 'Check', '');
+check('Neustart: nichts doppelt', $did() === [] && $targets() === [22.0, 20.0]);
+RequestAction(vid($room, 'Target'), 24);
+check('Solltemperatur bei Absenkung geändert', $did() === ['solltemperatur=22'] && $targets() === [24.0, 22.0]);
+check('Grenzen gelten weiter', str_contains(failure(fn() => RequestAction(vid($room, 'Target'), 31)), 'zwischen 16 und 30') && $targets() === [24.0, 22.0]);
+$report('number/solltemperatur', '24.0');
+check('Verspätete alte Meldung zählt nicht als Fernbedienung', val($room, 'Target') === 24.0);
+$report('number/solltemperatur', '22.0');
+$past();
+$report('number/solltemperatur', '19.0');
+check('Fernbedienung: zurückgerechnet, nichts gesendet', $targets() === [21.0, 19.0] && $did() === [], $targets());
+setProp($room, 'SetbackDelta', 3);
+check('Andere Gradzahl wirkt sofort', $did() === ['solltemperatur=18'] && $targets() === [21.0, 18.0]);
+setProp($room, 'SetbackDelta', 2);
+$did();
+$report('select/betriebsmodus', 'Cool');
+check('Kühlen: angehoben', $did() === ['solltemperatur=23'] && str_contains($overview(), 'Soll 21 °C, angehoben auf 23 °C'), $overview());
+$report('select/betriebsmodus', 'Auto');
+check('Auto: normale Solltemperatur', $did() === ['solltemperatur=21'] && $targets() === [21.0, 21.0]);
+$report('select/betriebsmodus', 'Heat');
+check('Heizen: wieder gesenkt', $did() === ['solltemperatur=19']);
+$report('select/betriebsmodus', 'Fan');
+RequestAction(vid($room, 'Setback'), false);
+check('Lüften: nichts senden', $did() === [] && val($room, 'Target') === 21.0);
+$report('select/betriebsmodus', 'Heat');
+check('… wird nachgeholt', $did() === ['solltemperatur=21'] && $targets() === [21.0, 21.0]);
+$report('switch/power', 'OFF');
+RequestAction(vid($room, 'Setback'), true);
+check('Ausgeschaltet: nichts senden', $did() === [] && val($room, 'Setback') === true);
+$report('switch/power', 'ON');
+check('… nach dem Einschalten', $did() === ['solltemperatur=19'] && $targets() === [21.0, 19.0]);
+receive($gw, DG . '/status', 'offline');
+RequestAction(vid($room, 'Setback'), false);
+check('ESP offline: Warnung', logs('Solltemperatur konnte nicht eingestellt werden') === 1 && $did() === [] && val($room, 'Target') === 21.0);
+IPS_RequestAction($room, 'Check', '');
+check('… nur eine', logs('Solltemperatur konnte nicht eingestellt werden') === 1);
+receive($gw, DG . '/status', 'online');
+IPS_RequestAction($room, 'Check', '');
+check('… und nachgeholt', $did() === ['solltemperatur=21'] && $targets() === [21.0, 21.0]);
+RequestAction(vid($room, 'Setback'), true);
+check('Nicht übernommen', $did(true) === ['solltemperatur=19']);
+$past();
+IPS_RequestAction($room, 'Check', '');
+IPS_RequestAction($room, 'Check', '');
+check('… Solltemperatur bleibt, keine Wiederholung', $did() === [] && $targets() === [21.0, 21.0], $targets());
+RequestAction(vid($room, 'Setback'), false);
+RequestAction(vid($room, 'Setback'), true);
+$again = $did();
+check('… neuer Versuch geht', end($again) === 'solltemperatur=19' && $targets() === [21.0, 19.0], $again);
+$ids = [vid($room, 'Setback'), vid($room, 'UnitTarget')];
+setProp($room, 'AllowControl', false);
+check('Gesperrt: zurück auf normal, Variablen bleiben', $did() === ['solltemperatur=21'] && [vid($room, 'Setback'), vid($room, 'UnitTarget')] === $ids && val($room, 'Setback') === false && Stub::$objects[$ids[0]]['action'] === 0);
+setProp($room, 'AllowControl', true);
+check('Wieder frei: gleiche ID, bedienbar', vid($room, 'Setback') === $ids[0] && Stub::$objects[$ids[0]]['action'] === $room);
+RequestAction(vid($room, 'Target'), 23);
+RequestAction(vid($room, 'Setback'), true);
+check('Gerade geänderte Solltemperatur geht nicht verloren', array_column(sent($gw), 'Payload') === ['23', '21'] && val($room, 'Target') === 23.0);
+RequestAction(vid($room, 'Setback'), false);
+RequestAction(vid($room, 'Setback'), true);
+check('Schnell aus und an: letzter Befehl gewinnt', array_column(sent($gw), 'Payload') === ['23', '21']);
+$report('number/solltemperatur', '21.0');
+RequestAction(vid($room, 'Setback'), false);
+$did();
+
+// window contacts
+$door = Stub_CreateVariable(0, false, 'Terrassentür');
+$handle = Stub_CreateVariable(1, 0, 'Fenstergriff');
+setProp($room, 'WindowContacts', json_encode([['VariableID' => $door, 'Inverted' => false]]));
+setProp($room, 'WindowValueContacts', json_encode([['VariableID' => $handle, 'OpenValues' => '2']]));
+check('Fenster offen: angelegt, Nein', val($room, 'WindowOpen') === false && item(form($room), 'WindowPanel')['caption'] === 'Fensterkontakte – 2 Kontakte, alle zu');
+check('Kontakte als Referenz', array_diff([$door, $handle], Stub::$instances[$room]->__references()) === []);
+SetValue($handle, 1);
+check('Gekippt zählt bei „2“ nicht', val($room, 'WindowOpen') === false);
+SetValue($handle, 2);
+check('Offen: Wartezeit läuft', val($room, 'WindowOpen') === true && $timer('Window') === 60000 && $did() === []);
+SetValue($handle, 0);
+check('Vorher zu: nichts', $timer('Window') === 0 && $did() === []);
+SetValue($door, true);
+Stub::FireTimer($room, 'Window');
+check('Ausgeschaltet', $did() === ['power=OFF'] && str_contains($overview(), 'Aus (Fenster offen)'), $overview());
+$past();
+SetValue($handle, 2);
+SetValue($door, false);
+check('Erst wenn alle zu sind', $did() === []);
+$report('climate/klimaanlage/fan_mode', 'auto');
+$report('climate/klimaanlage/preset', 'none');
+SetValue($handle, 0);
+check('Wieder an', $did() === ['power=ON'] && val($room, 'Power') === true && $timer('Restore') === 10000);
+Stub::FireTimer($room, 'Restore');
+check('Lüfterstufe und Voreinstellung zurück', $did() === ['fan_mode=low', 'preset=Eco']);
+SetValue($door, true);
+Stub::FireTimer($room, 'Window');
+$did();
+SetValue($door, false);
+check('Schnell wieder zu, noch nicht bestätigt', $did() === ['power=ON']);
+Stub::FireTimer($room, 'Restore');
+check('Nichts zu ändern: nichts senden', $did() === []);
+SetValue($door, true);
+Stub::FireTimer($room, 'Window');
+$did();
+$past();
+$report('switch/power', 'ON');
+SetValue($handle, 2);
+check('Von Hand eingeschaltet: bleibt an', $did() === [] && $timer('Window') === 0);
+SetValue($handle, 0);
+SetValue($door, false);
+check('… bis alle zu waren', $did() === [] && val($room, 'Power') === true);
+$report('switch/power', 'OFF');
+SetValue($door, true);
+Stub::FireTimer($room, 'Window');
+SetValue($door, false);
+check('War aus: bleibt aus', $did() === []);
+$report('switch/power', 'ON');
+
+// … with the switch-off timer
+RequestAction(vid($room, 'OffTimer'), 60);
+SetValue($door, true);
+Stub::FireTimer($room, 'Window');
+$did();
+check('Abschalttimer läuft bei offenem Fenster weiter', val($room, 'OffTimer') === 60);
+Stub::$instances[$room]->__setAttr('OffTime', time());
+Stub::FireTimer($room, 'Off');
+$past();
+SetValue($door, false);
+check('Abgelaufen: bleibt aus', $did() === [] && val($room, 'OffTimer') === 0 && val($room, 'Power') === false);
+$report('switch/power', 'ON');
+
+// … ESP offline
+SetValue($door, true);
+receive($gw, DG . '/status', 'offline');
+Stub::FireTimer($room, 'Window');
+Stub::FireTimer($room, 'Window');
+check('Offline: einmal warnen, weiter versuchen', logs('Fensterkontakt: Das Klimagerät konnte nicht geschaltet werden') === 1 && $timer('Window') === 60000 && $did() === []);
+receive($gw, DG . '/status', 'online');
+Stub::FireTimer($room, 'Window');
+check('Danach aus', $did() === ['power=OFF']);
+$past();
+receive($gw, DG . '/status', 'offline');
+SetValue($door, false);
+check('Beim Schließen offline', $timer('Window') === 60000 && $did() === []);
+receive($gw, DG . '/status', 'online');
+Stub::FireTimer($room, 'Window');
+check('… später wieder an', $did() === ['power=ON']);
+Stub::FireTimer($room, 'Restore');
+$did();
+
+// only turn down
+setProp($room, 'WindowAction', 1);
+RequestAction(vid($room, 'Setback'), true);
+check('Abgesenkt', $did() === ['solltemperatur=21'] && $targets() === [23.0, 21.0], $targets());
+SetValue($door, true);
+Stub::FireTimer($room, 'Window');
+check('Heizen: 16 °C', $did() === ['solltemperatur=16'] && $targets() === [23.0, 16.0] && str_contains($overview(), 'Soll 23 °C, Fenster offen: 16 °C'), $overview());
+SetValue($door, false);
+check('Zu: wieder die Absenkung', $did() === ['solltemperatur=21'] && $targets() === [23.0, 21.0]);
+RequestAction(vid($room, 'Setback'), false);
+$did();
+$report('select/betriebsmodus', 'Cool');
+SetValue($door, true);
+Stub::FireTimer($room, 'Window');
+check('Kühlen: 30 °C', $did() === ['solltemperatur=30']);
+$past();
+$report('number/solltemperatur', '25.0');
+SetValue($door, false);
+check('Von Hand geändert: gilt weiter', $did() === [] && $targets() === [25.0, 25.0], $targets());
+$report('select/betriebsmodus', 'Auto');
+SetValue($door, true);
+Stub::FireTimer($room, 'Window');
+check('Auto: ausschalten', $did() === ['power=OFF']);
+SetValue($door, false);
+$did();
+Stub::FireTimer($room, 'Restore');
+$did();
+
+// fan only
+setProp($room, 'WindowAction', 2);
+$report('select/betriebsmodus', 'Cool');
+$report('climate/klimaanlage/preset', 'WindFree');
+SetValue($door, true);
+Stub::FireTimer($room, 'Window');
+check('Lüften', $did() === ['betriebsmodus=Fan'] && str_contains($overview(), 'Lüften (Fenster offen)'), $overview());
+$report('climate/klimaanlage/preset', 'none');
+$past();
+SetValue($door, false);
+check('Vorherige Betriebsart', $did() === ['betriebsmodus=Cool']);
+Stub::FireTimer($room, 'Restore');
+check('WindFree zurück', $did() === ['preset=WindFree']);
+SetValue($door, true);
+Stub::FireTimer($room, 'Window');
+$did();
+$past();
+$report('switch/power', 'OFF');
+SetValue($door, false);
+check('Inzwischen aus: nicht einschalten', $did() === []);
+$report('switch/power', 'ON');
+check('… Betriebsart beim nächsten Einschalten', $did() === ['betriebsmodus=Cool']);
+Stub::FireTimer($room, 'Restore');
+$did();
+SetValue($door, true);
+Stub::FireTimer($room, 'Window');
+$did();
+RequestAction(vid($room, 'Mode'), 4);
+$did();
+SetValue($door, false);
+check('In Symcon andere Betriebsart gewählt: bleibt', $did() === [] && val($room, 'Mode') === 4);
+$report('select/betriebsmodus', 'Fan');
+SetValue($door, true);
+Stub::FireTimer($room, 'Window');
+SetValue($door, false);
+check('Lüftet schon: nichts', $did() === []);
+
+// several indoor units, settings
+setProp($room, 'WindowAction', 3);
+foreach (['Cool' => 'betriebsmodus=Fan', 'Heat' => 'solltemperatur=16', 'Auto' => 'power=OFF'] as $word => $want) {
+    $report('switch/power', 'ON');
+    $report('select/betriebsmodus', $word);
+    $did();
+    SetValue($door, true);
+    Stub::FireTimer($room, 'Window');
+    $got = $did();
+    check("Mehrere Innengeräte: $word", $got === [$want], $got);
+    $past();
+    SetValue($door, false);
+    $did();
+    Stub::FireTimer($room, 'Restore');
+    $did();
+}
+$report('select/betriebsmodus', 'Cool');
+setProp($room, 'WindowAction', 0);
+setProp($room, 'WindowDelay', 0);
+SetValue($door, true);
+check('Wartezeit 0: sofort', $did() === ['power=OFF']);
+$past();
+setProp($room, 'AllowControl', false);
+SetValue($door, false);
+check('Gesperrt: nicht wieder einschalten', $did() === [] && val($room, 'WindowOpen') === false);
+setProp($room, 'AllowControl', true);
+$hints = [];
+foreach ([0, 1, 2, 3] as $action) {
+    IPS_RequestAction($room, 'WindowHint', $action);
+    $hints[] = Stub::$instances[$room]->__formFields()['WindowHint']['caption'];
+}
+check('Hinweis passt zur Auswahl', count(array_unique($hints)) === 4 && str_contains($hints[1], 'beim Heizen mit 16 °C, beim Kühlen mit 30 °C'), $hints);
+setProp($room, 'WindowContacts', json_encode([['VariableID' => $door, 'Inverted' => true]]));
+check('Umgekehrt', val($room, 'WindowOpen') === true);
+$text = Stub_CreateVariable(3, 'Gekippt', 'Griff Text');
+setProp($room, 'WindowContacts', '[]');
+setProp($room, 'WindowValueContacts', json_encode([['VariableID' => $text, 'OpenValues' => '']]));
+check('Text „Gekippt“', val($room, 'WindowOpen') === true && item(form($room), 'WindowPanel')['caption'] === 'Fensterkontakte – 1 Kontakt, offen');
+SetValue($text, 'Geschlossen');
+check('Text „Geschlossen“', val($room, 'WindowOpen') === false);
+setProp($room, 'WindowValueContacts', '[]');
+check('Ohne Kontakte: Variable weg, Referenzen weg', vid($room, 'WindowOpen') === 0 && Stub::$instances[$room]->__references() === []);
+sent($gw);
+
 // ---------------------------------------------------------------- interface for connect2KNX
 $knx = fn(): array => json_decode($dev ? Stub::$instances[$dev]->GetKNXDescription() : '', true);
 $roles = fn(): array => array_column($knx()['variables'], 'role', 'ident');
 $knxRow = fn(string $ident): array => array_column($knx()['variables'], null, 'ident')[$ident] ?? [];
 setProp($dev, 'RoomSensor', $sensor);
 setProp($dev, 'Values', json_encode(array_map(fn(string $ident): array => ['Show' => true, 'Ident' => $ident], array_keys(SamsungKlimaCatalog::VALUES))));
+setProp($dev, 'SetbackDelta', 2);
+setProp($dev, 'WindowContacts', json_encode([['VariableID' => $door, 'Inverted' => false]]));
 $description = $knx();
 check('KNX: Aufbau', $description['version'] === 1 && $description['device'] === 'Klimaanlage');
 check('KNX: jede Variable hat eine Rolle, außer den zwei Zeitpunkten', array_diff(array_keys(SamsungKlimaCatalog::VALUES), array_keys($roles())) === array_intersect(array_keys(SamsungKlimaCatalog::VALUES), ['LastData', 'Started']), array_diff(array_keys(SamsungKlimaCatalog::VALUES), array_keys($roles())));
-$allowed = ['switch', 'setpoint', 'mode', 'climate_mode', 'temperature', 'humidity', 'power', 'energy', 'current', 'voltage', 'number', 'state', 'status', 'text'];
+$allowed = ['switch', 'setpoint', 'mode', 'climate_mode', 'temperature', 'humidity', 'power', 'energy', 'current', 'voltage', 'number', 'state', 'status', 'text', 'duration'];
 check('KNX: nur Rollen der Schnittstelle', array_diff($roles(), $allowed) === []);
 $types = ['switch' => 0, 'state' => 0, 'text' => 3, 'status' => 1, 'mode' => 1, 'climate_mode' => 1];
 check('KNX: Rolle passt zum Variablentyp', array_filter($roles(), fn(string $role, string $ident): bool => isset($types[$role]) && Stub::$objects[vid($dev, $ident)]['vtype'] !== $types[$role], ARRAY_FILTER_USE_BOTH) === []);
 check('KNX: Betriebsart', $knxRow('Mode') === ['ident' => 'Mode', 'role' => 'climate_mode', 'values' => ['Auto', 'Kühlen', 'Entfeuchten', 'Lüften', 'Heizen'], 'modes' => ['auto', 'cool', 'dry', 'fan', 'heat']], $knxRow('Mode'));
 check('KNX: Zahlen als Objekt, nicht als Liste', str_contains(Stub::$instances[$dev]->GetKNXDescription(), '"modes":{"0":"auto","1":"cool"') && str_contains(Stub::$instances[$dev]->GetKNXDescription(), '"values":{"0":"Offline","1":"Online","2":"Wird geprüft"}'));
-check('KNX: Abschalttimer als Zeit in Minuten', $knxRow('OffTimer') === ['ident' => 'OffTimer', 'role' => 'number', 'dpt' => '7.006'], $knxRow('OffTimer'));
-check('KNX: keine Ersatzzahlen, eigener Datentyp nur beim Abschalttimer', array_column($knx()['variables'], 'bus') === [] && count(array_column($knx()['variables'], 'dpt')) === 1);
+check('KNX: Abschalttimer als Zeit in Minuten', $knxRow('OffTimer') === ['ident' => 'OffTimer', 'role' => 'duration', 'unit' => 'min'], $knxRow('OffTimer'));
+check('KNX: kein KNX-Datentyp, keine Ersatzzahlen', array_column($knx()['variables'], 'bus') === [] && array_column($knx()['variables'], 'dpt') === []);
+check('KNX: Fenster, Absenkung, Sollwert am Gerät', array_intersect_key($roles(), ['Setback' => 0, 'UnitTarget' => 0, 'WindowOpen' => 0]) == ['Setback' => 'switch', 'UnitTarget' => 'temperature', 'WindowOpen' => 'state']);
 foreach ($knx()['variables'] as $row) {
     $odd = array_filter(array_keys($row['values'] ?? []), fn(int $number): bool => $number < 0 || $number > 255);
     if ($odd !== []) {
@@ -651,7 +953,10 @@ check('KNX: alle Voreinstellungen, egal welche Betriebsart', $knxRow('Preset')['
 receive($gw, EG . '/climate/klimaanlage/preset/state', 'Party');
 check('KNX: eigene Voreinstellung ab 100', $knxRow('Preset')['values'][100] === 'Party');
 setProp($dev, 'Presets', implode(', ', array_map(fn(int $i): string => "Eigen $i", range(1, 200))));
-check('KNX: eigene Voreinstellungen nie über 255', max(array_keys($knxRow('Preset')['values'])) === 255);
+check('KNX: eigene Voreinstellungen nie über 255', max(array_keys($knxRow('Preset')['values'])) === 255 && isset($knxRow('Preset')['values'][9]) === false);
+receive($gw, EG . '/climate/klimaanlage/preset/state', 'Eigen 157');
+receive($gw, EG . '/climate/klimaanlage/preset/state', 'Eigen 157');
+check('Voreinstellung über der Grenze: keine Nummer, nur einmal gemerkt', val($dev, 'Preset') <= 255 && count(json_decode(Stub::$instances[$dev]->__getAttr('SeenPresets'), true)) <= 2, Stub::$instances[$dev]->__getAttr('SeenPresets'));
 setProp($dev, 'Presets', SamsungKlimaCatalog::PRESET_DEFAULT);
 Stub::$instances[$dev]->__setAttr('Turbo', false);
 check('KNX: Turbo nur nach Meldung', !isset($knxRow('Fan')['values'][4]));
@@ -659,13 +964,17 @@ Stub::$instances[$dev]->__setAttr('Turbo', true);
 check('KNX: Turbo gemeldet', $knxRow('Fan')['values'][4] === 'Turbo');
 $before = $roles();
 setProp($dev, 'AllowControl', false);
-check('KNX: Rollen unabhängig von der Freigabe', $roles() === array_diff_key($before, ['OffTimer' => 0, 'OffAt' => 0]));
+check('KNX: Rollen unabhängig von der Freigabe', $roles() === $before);
 setProp($dev, 'AllowControl', true);
 setProp($dev, 'Values', json_encode([['Show' => false, 'Ident' => 'Swing']]));
 check('KNX: nur vorhandene Variablen', !isset($roles()['Swing']) && array_filter(array_keys($roles()), fn(string $ident): bool => vid($dev, $ident) === 0) === []);
 $objects = Stub::$objects;
 sent($gw);
 Stub::$instances[$dev]->GetKNXDescription();
+ob_start();
+eval('foreach (IPS_GetInstanceListByModuleID("' . SamsungKlimaGUID::DEVICE . '") as $id) { echo IPS_GetName($id) . PHP_EOL . SKLIMAD_GetKNXDescription($id) . PHP_EOL . PHP_EOL; }');
+$script = ob_get_clean();
+check('KNX: Abfrage per Skript', str_contains($script, '{"version":1,"device":"Klimaanlage","variables":[{"ident":"Power","role":"switch"}'), $script);
 check('KNX: beschreibt nur', Stub::$objects === $objects && sent($gw) === []);
 $empty = Stub::CreateInstance('SamsungKlimaDevice');
 check('KNX: leer ohne Variablen', Stub::$instances[$empty]->GetKNXDescription() === '');

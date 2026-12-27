@@ -2,7 +2,7 @@
 
 Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 am Gerätebus F1/F2. Der ESP läuft mit **ESPHome** und schickt alle Werte per MQTT an Symcon – lokal, ohne Samsung-Cloud und ohne SmartThings-Abo.
 
-**Aktuelle Version:** 1.0 (Build 5)
+**Aktuelle Version:** 1.0 (Build 6)
 
 ## Inhalt
 
@@ -15,10 +15,12 @@ Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 
 7. [Externer Raumfühler](#7-externer-raumfühler)
 8. [Push-Nachrichten](#8-push-nachrichten)
 9. [Betriebszustand, Abschalttimer, Archiv](#9-betriebszustand-abschalttimer-archiv)
-10. [Verbindung mit KNX über connect2KNX](#10-verbindung-mit-knx-über-connect2knx)
-11. [PHP-Befehle](#11-php-befehle)
-12. [Fehlersuche](#12-fehlersuche)
-13. [Lizenz und Markenhinweis](#13-lizenz-und-markenhinweis)
+10. [Fensterkontakte](#10-fensterkontakte)
+11. [Absenkung](#11-absenkung)
+12. [Verbindung mit KNX über connect2KNX](#12-verbindung-mit-knx-über-connect2knx)
+13. [PHP-Befehle](#13-php-befehle)
+14. [Fehlersuche](#14-fehlersuche)
+15. [Lizenz und Markenhinweis](#15-lizenz-und-markenhinweis)
 
 ## 1. Funktionsumfang
 
@@ -29,10 +31,12 @@ Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 
 | **Samsung Klima Gerät** | Gateway | ein Klimagerät: Werteliste, Steuerung, Variablen direkt darunter |
 
 - Kein Abfragen: Der ESP sendet von selbst.
-- Bis zu 32 Werte je Klimagerät, einzeln wählbar. Archivierte Variablen bleiben auch ohne Haken erhalten.
+- Bis zu 35 Werte je Klimagerät, einzeln wählbar. Archivierte Variablen bleiben auch ohne Haken erhalten.
 - Steuern nach Freigabe: Ein/Aus, Betriebsart, Solltemperatur, Lüfterstufe, Lamellen, Voreinstellung (WindFree, Eco …), Trocknen Komfort, automatische Reinigung.
 - Erkennt, wenn vom Klimagerät oder vom ESP nichts mehr kommt.
 - Zeigt auf Wunsch die Temperatur eines eigenen Raumfühlers.
+- Fensterkontakte: Klimagerät aus, herunterregeln oder nur lüften, solange ein Fenster offen ist.
+- Absenkung per Schalter, z. B. nachts über einen Wochenplan.
 - Push-Nachrichten an Visualisierung oder Pushover.
 - Schnittstelle für connect2KNX.
 
@@ -65,6 +69,7 @@ Von Hand geht es auch: Instanz **Samsung Klima Gerät** anlegen, der Assistent f
 | Messwerte | **Raumtemperatur, Luftfeuchtigkeit, Außentemperatur**, Verdampfer Eintritt, Verdampfer Austritt |
 | Energie | **Momentanleistung, Energieverbrauch**, Stromstärke, Spannung |
 | Gerät | **Verbindung, Letzter Datenempfang, Messwerte veraltet, Fehlercode Außengerät**, Außengerät Betrieb, Außengerät Heizen/Kühlen, ESP gestartet am, ESPHome-Version, IP-Adresse des ESP, WLAN-Signal |
+| Nur wenn eingerichtet | **Ausschalten in, Schaltet aus um** (mit freigegebener Steuerung), **Raumtemperatur extern, Fenster offen, Absenkung, Sollwert am Gerät** |
 
 Eine Variable entsteht erst, wenn das Klimagerät den Wert meldet. Codes wie der Fehlercode und der Betrieb des Außengeräts werden so angezeigt, wie sie kommen.
 
@@ -86,7 +91,7 @@ Zahlen der Variablen für Skripte:
 | Betriebsart | 0 Auto, 1 Kühlen, 2 Entfeuchten, 3 Lüften, 4 Heizen |
 | Lüfterstufe | 0 Auto, 1 Niedrig, 2 Mittel, 3 Hoch, 4 Turbo |
 | Lamellen | 0 Aus, 1 Vertikal, 2 Horizontal, 3 Beide |
-| Voreinstellung | 0 Keine, 1 Sleep, 2 Leise, 3 Schnellkühlung, 6 LongReach, 7 Eco, 9 WindFree, ab 100 eigene Namen |
+| Voreinstellung | 0 Keine, 1 Sleep, 2 Leise, 3 Schnellkühlung, 6 LongReach, 7 Eco, 9 WindFree, ab 100 eigene Namen (höchstens 156) |
 
 ## 6. Andere Namen in ESPHome
 
@@ -117,22 +122,48 @@ Gesendet wird einmal je Vorfall. Dass etwas wieder in Ordnung ist, steht nur in 
 
 **Betriebszustand** zeigt, was das Gerät wirklich tut. „Wartet“ heißt: eingeschaltet, aber der Kompressor steht. „Läuft an“ dauert nach dem Einschalten einige Minuten. Dafür muss ESPHome den Betriebsmodus des Außengeräts melden.
 
-**Ausschalten in** gibt es nur mit freigegebener Steuerung. Der Timer übersteht einen Neustart von Symcon. Wird das Gerät vorher ausgeschaltet, endet er. Ist der ESP im Moment des Ausschaltens offline, versucht es das Modul eine Stunde lang weiter.
+**Ausschalten in** gibt es nur mit freigegebener Steuerung. Wird die Steuerung gesperrt, endet der Timer. Die Variablen bleiben. Er übersteht einen Neustart von Symcon. Wird das Gerät vorher ausgeschaltet, endet er. Ist der ESP im Moment des Ausschaltens offline, versucht es das Modul eine Stunde lang weiter.
 
 **Archiv:** Das Modul speichert selbst keinen Verlauf. Für den Tagesverbrauch muss „Energieverbrauch“ als Zähler archiviert sein. Der Knopf „Benötigte Variablen archivieren“ schaltet das nach einer Rückfrage ein.
 
-## 10. Verbindung mit KNX über connect2KNX
+## 10. Fensterkontakte
+
+Im Klimagerät unter **Fensterkontakte** die Kontakte eintragen: Ja/Nein-Kontakte in die erste Liste, Drehgriffe mit mehreren Zuständen (z. B. 0 zu, 1 gekippt, 2 offen) in die zweite. „Steuerung freigeben“ muss an sein. „Fenster offen“ zeigt alle Kontakte zusammen.
+
+| Bei offenem Fenster | Nach der Wartezeit | Wenn alle Fenster zu sind |
+|---|---|---|
+| Ausschalten | aus | wieder an, wenn das Modul ausgeschaltet hat |
+| Nur herunterregeln | Heizen mit 16 °C, Kühlen und Entfeuchten mit 30 °C, bei Auto aus | wieder die Solltemperatur |
+| Auf Lüften umschalten | lüftet nur | wieder die vorherige Betriebsart |
+| Kühlen: Lüften, Heizen: herunterregeln | je nach Betriebsart, bei Auto aus | wie vorher |
+
+- Lüfterstufe und Voreinstellung vergleicht das Modul 10 Sekunden, nachdem das Gerät wieder läuft, und stellt sie zurück, wenn sie sich geändert haben.
+- War das Klimagerät aus, bleibt es aus. Wer es bei offenem Fenster von Hand einschaltet oder verstellt, behält das, bis alle Fenster einmal zu waren.
+- Läuft der Abschalttimer bei offenem Fenster ab, bleibt das Klimagerät aus.
+- Ist der ESP offline, versucht es das Modul jede Minute wieder.
+- Wird die Steuerung gesperrt, während ein Fenster offen ist, schaltet das Modul das Klimagerät nicht wieder ein.
+
+## 11. Absenkung
+
+Unter **Absenkung** eintragen, um wie viel Grad. Dann gibt es den Schalter „Absenkung“, z. B. für einen Wochenplan. Beim Heizen wird die Solltemperatur gesenkt, beim Kühlen und Entfeuchten erhöht, immer zwischen 16 und 30 °C. Bei Auto und Lüften passiert nichts.
+
+- „Solltemperatur“ bleibt auf dem normalen Wert, „Sollwert am Gerät“ zeigt, was gerade eingestellt ist.
+- Ist das Klimagerät aus, wirkt die Absenkung nach dem Einschalten.
+- Eine Änderung per Fernbedienung oder App rechnet das Modul auf die normale Solltemperatur zurück.
+
+## 12. Verbindung mit KNX über connect2KNX
 
 Ist das Modul connect2KNX installiert, wählt man dort im **connect2KNX Device** einfach das Klimagerät aus. Zu jeder Variable ist dann der passende Datentyp vorgeschlagen, nur die Gruppenadressen trägt man selbst ein. Bedienbar vom Bus aus ist, was in Symcon bedienbar ist, also erst nach „Steuerung freigeben“.
 
 - **Betriebsart:** connect2KNX übersetzt sie ab Build 214 in die KNX-Betriebsart (20.105) und zurück. Ein- und Ausschalten ist die eigene Variable „Ein/Aus“.
+- **Steuerung sperren:** Die Variablen bleiben erhalten, auch Abschalttimer und Absenkung. Die Gruppenadressen in connect2KNX gehen dabei nicht verloren.
 - **Lüfterstufe, Lamellen, Voreinstellung, Verbindung, Betriebszustand:** gehen als Zahl auf den Bus. Was die Zahlen bedeuten, steht in connect2KNX im Zahnrad der Zeile.
-- **Ausschalten in:** Zeit in Minuten (7.006). Möglich sind 30, 60, 120, 180, 240, 360 und 480, mit 0 endet der Timer.
+- **Ausschalten in:** Zeit in Minuten, ab connect2KNX Build 217. Möglich sind 30, 60, 120, 180, 240, 360 und 480, mit 0 endet der Timer.
 - „Letzter Datenempfang“ und „ESP gestartet am“ gibt es für KNX nicht.
 
 Ohne connect2KNX hat das alles keine Wirkung.
 
-## 11. PHP-Befehle
+## 13. PHP-Befehle
 
 Werte ändern: `RequestAction($VariablenID, $Wert);`
 
@@ -140,13 +171,13 @@ Werte ändern: `RequestAction($VariablenID, $Wert);`
 
 `SKLIMAD_GetKNXDescription(int $InstanzID): string` – beschreibt die Variablen eines Klimageräts für connect2KNX (JSON), leer ohne Variablen. Ändert nichts.
 
-## 12. Fehlersuche
+## 14. Fehlersuche
 
 - **Kein Klimagerät gefunden:** Broker-Adresse, Benutzer und Passwort in ESPHome prüfen. Im Debug des Gateways erscheinen die Meldungen erkannter Geräte.
 - **Wert fehlt:** In der Liste steht „nicht gemeldet“ → unter „Zuordnung“ nachsehen.
 - **Update angekommen?** Ganz unten in jedem Formular steht die installierte Version.
 
-## 13. Lizenz und Markenhinweis
+## 15. Lizenz und Markenhinweis
 
 CC BY-NC-SA 4.0, siehe [LICENSE](LICENSE). Autor: Peter Chrisben.
 

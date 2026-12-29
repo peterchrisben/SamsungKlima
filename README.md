@@ -2,7 +2,7 @@
 
 Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 am Gerätebus F1/F2. Der ESP läuft mit **ESPHome** und schickt alle Werte per MQTT an Symcon – lokal, ohne Samsung-Cloud und ohne SmartThings-Abo.
 
-**Aktuelle Version:** 1.0 (Build 6)
+**Aktuelle Version:** 1.0 (Build 7)
 
 ## Inhalt
 

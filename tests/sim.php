@@ -167,7 +167,7 @@ check('Überblick Gerät', str_contains($f['elements'][0]['caption'], '● Verbu
 check('Panel Werte', item($f, 'ValuesPanel')['caption'] === 'Werte – 18 von 28 angelegt', item($f, 'ValuesPanel')['caption']);
 check('Zuordnung alles erkannt', item($f, 'MappingPanel')['caption'] === 'Zuordnung – alles erkannt', item($f, 'MappingPanel')['caption']);
 check('Assistent bleibt zu', item($f, 'SetupWizard')['visible'] === false && item($f, 'StartSetup') === null);
-check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 6) vom 27.12.2026'), end($f['actions'])['caption']);
+check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 7) vom 29.12.2026'), end($f['actions'])['caption']);
 IPS_RequestAction($dev, 'Select', 'all');
 $all = json_decode(Stub::$instances[$dev]->__formFields()['Values']['values'], true);
 check('Knopf „Alle“', count($all) === 28 && !in_array(false, array_column($all, 'Show'), true));
@@ -981,6 +981,7 @@ check('KNX: leer ohne Variablen', Stub::$instances[$empty]->GetKNXDescription() 
 check('KNX: nicht am Gateway und Konfigurator', !method_exists('SamsungKlimaGateway', 'GetKNXDescription') && !method_exists('SamsungKlimaConfigurator', 'GetKNXDescription'));
 
 check('Alle Texte übersetzt', Stub::$missingTranslations === [], array_keys(Stub::$missingTranslations));
+check('Archiv: keine Warnung von Symcon', array_filter(Stub::$log, fn($l) => str_contains($l, 'AC_SetAggregationType')) === []);
 check('Kein Buffer zu groß', array_filter(Stub::$log, fn($l) => str_contains($l, '[WARNUNG] Buffer')) === []);
 echo "$passed Prüfungen bestanden, $failed Fehler" . PHP_EOL;
 exit($failed > 0 ? 1 : 0);

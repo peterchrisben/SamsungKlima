@@ -2,6 +2,11 @@
 
 ## Version 1.0
 
+### Build 7 (29.12.2026)
+
+#### Behoben
+- Archiv-Knopf: „Energieverbrauch“ wurde als „Standard“ statt als „Zähler“ archiviert, dazu kam die Warnung „Diese Variable wird nicht geloggt“. Wer den Knopf vorher schon benutzt hat, stellt den Typ einmal im Archiv von Symcon um.
+
 ### Build 6 (27.12.2026)
 
 #### Neu

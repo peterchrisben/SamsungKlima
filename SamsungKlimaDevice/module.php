@@ -1034,8 +1034,8 @@ class SamsungKlimaDevice extends IPSModule
         if ($this->ArchiveState() === 'off' && $this->ArchiveID() > 0) {
             $archive = $this->ArchiveID();
             $id = $this->GetIDForIdent('Energy');
+            AC_SetLoggingStatus($archive, $id, true); // first: Symcon only accepts the type for an archived variable
             AC_SetAggregationType($archive, $id, self::COUNTER);
-            AC_SetLoggingStatus($archive, $id, true);
             if (IPS_HasChanges($archive)) {
                 IPS_ApplyChanges($archive); // the archive, confirmed by the user – never the own settings
             }

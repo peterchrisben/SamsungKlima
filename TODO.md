@@ -3,12 +3,12 @@
 | Was | Wie prüfen | Wann | Status |
 |---|---|---|---|
 | Build 1 und 2 | Einrichten, Werte, Steuern, Raumfühler, Push, App, Neustart | – | ok (22.–26.12.2026) |
-| ESP kommt zurück | WLAN des ESP sperren und wieder freigeben: „Verbindung“ wird von selbst Online | nach dem Update | offen (Build 3) |
-| Betriebszustand | Heizen: Läuft an, dann Heizt; Soll erreicht: Wartet | nach dem Update | offen (Build 3) |
-| Voreinstellungen | Auswahl wechselt mit der Betriebsart, „Schnell“ wirkt | nach dem Update | offen (Build 3) |
-| Abschalttimer | 30 Minuten stellen, Gerät geht aus | danach | offen (Build 3) |
-| Archiv-Knopf | Rückfrage, danach ✓ und Archiv-Typ „Zähler“ | danach | offen (Build 3) |
-| Neustart Symcon | „Verbindung“ kurz „Wird geprüft“, dann Online, keine Offline-Meldung | danach | offen (Build 3) |
+| ESP kommt zurück | WLAN des ESP sperren und wieder freigeben: „Verbindung“ wird von selbst Online | nach dem Update | ok, nach 12 s (29.12.2026) |
+| Betriebszustand | Heizen: Läuft an, dann Heizt; Soll erreicht: Wartet | nach dem Update | ok (29.12.2026) |
+| Voreinstellungen | Auswahl wechselt mit der Betriebsart, „Schnell“ wirkt | nach dem Update | Auswahl beim Heizen ok (29.12.2026), Wechsel und „Schnell“ offen |
+| Abschalttimer | 30 Minuten stellen, Gerät geht aus | danach | ok (29.12.2026) |
+| Archiv-Knopf | Rückfrage, danach ✓ und Archiv-Typ „Zähler“ | danach | Fehler in Build 6, behoben in Build 7, erneut prüfen |
+| Neustart Symcon | „Verbindung“ kurz „Wird geprüft“, dann Online, keine Offline-Meldung | danach | ok (29.12.2026) |
 | Darstellung | neue Variablen in der Symcon-App | danach | offen (Build 3) |
 | connect2KNX: Beschreibung | `SKLIMAD_GetKNXDescription` per Skript abfragen, Text zurückschicken | nach dem Update | offen (Build 6) |
 | connect2KNX: Bus | Klimagerät im Device wählen, Betriebsart 20.105 in beide Richtungen | mit KNX-Anlage, connect2KNX ab Build 217 | offen (Build 4) |

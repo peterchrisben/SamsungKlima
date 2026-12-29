@@ -231,7 +231,15 @@ function IPS_GetObjectIDByIdent(string $ident, int $parent)
 }
 function AC_SetLoggingStatus(int $archive, int $id, bool $on): bool { Stub::$archived[$id] = $on; return true; }
 function AC_GetAggregationType(int $archive, int $id): int { return Stub::$aggregation[$id] ?? 0; }
-function AC_SetAggregationType(int $archive, int $id, int $type): bool { Stub::$aggregation[$id] = $type; return true; }
+function AC_SetAggregationType(int $archive, int $id, int $type): bool
+{
+    if (!(Stub::$archived[$id] ?? false)) { // like Symcon: only for variables that are archived already
+        Stub::Log('[WARNUNG] AC_SetAggregationType: Diese Variable wird nicht geloggt');
+        return false;
+    }
+    Stub::$aggregation[$id] = $type;
+    return true;
+}
 function IPS_HasChanges(int $id): bool { return false; }
 function AC_GetLoggingStatus(int $archive, int $id): bool { return Stub::$archived[$id] ?? false; }
 function AC_GetAggregatedValues(int $archive, int $id, int $span, int $start, int $end, int $limit): array

@@ -167,7 +167,7 @@ check('Überblick Gerät', str_contains($f['elements'][0]['caption'], '● Verbu
 check('Panel Werte', item($f, 'ValuesPanel')['caption'] === 'Werte – 18 von 28 angelegt', item($f, 'ValuesPanel')['caption']);
 check('Zuordnung alles erkannt', item($f, 'MappingPanel')['caption'] === 'Zuordnung – alles erkannt', item($f, 'MappingPanel')['caption']);
 check('Assistent bleibt zu', item($f, 'SetupWizard')['visible'] === false && item($f, 'StartSetup') === null);
-check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 10) vom 29.12.2026'), end($f['actions'])['caption']);
+check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 11) vom 29.12.2026'), end($f['actions'])['caption']);
 IPS_RequestAction($dev, 'Select', 'all');
 $all = json_decode(Stub::$instances[$dev]->__formFields()['Values']['values'], true);
 check('Knopf „Alle“', count($all) === 28 && !in_array(false, array_column($all, 'Show'), true));
@@ -541,7 +541,7 @@ setProp($dev, 'Presets', SamsungKlimaCatalog::PRESET_DEFAULT);
 Stub::$instances[$dev]->__setAttr('SeenPresets', '[]');
 receive($gw, EG . '/climate/klimaanlage/preset/state', 'none');
 $offered = fn(): array => array_column(json_decode(display($dev, 'Preset')['OPTIONS'], true), 'Caption');
-$want = ['Auto' => ['Keine'], 'Cool' => ['Keine', 'WindFree', 'Eco', 'Leise', 'Sleep', 'Schnell'], 'Dry' => ['Keine', 'WindFree'], 'Fan' => ['Keine', 'WindFree'], 'Heat' => ['Keine', 'Eco', 'Leise', 'Sleep', 'Schnell']];
+$want = ['Auto' => ['Keine'], 'Cool' => ['Keine', 'Sleep', 'Leise', 'Schnell', 'Eco', 'WindFree'], 'Dry' => ['Keine', 'WindFree'], 'Fan' => ['Keine', 'WindFree'], 'Heat' => ['Keine', 'Sleep', 'Leise', 'Schnell', 'Eco']];
 foreach ($want as $mode => $names) {
     receive($gw, EG . '/select/betriebsmodus/state', $mode);
     check("Voreinstellungen bei $mode", $offered() === $names, $offered());
@@ -552,7 +552,7 @@ check('Schnell wird mit dem Namen aus ESPHome gesendet', sent($gw)[0]['Payload']
 receive($gw, EG . '/climate/klimaanlage/preset/state', 'Schnellkühlung');
 check('Anzeige Schnell', GetValueFormatted(vid($dev, 'Preset')) === 'Schnell');
 receive($gw, EG . '/select/betriebsmodus/state', 'Dry');
-check('Aktive Voreinstellung bleibt in der Auswahl', $offered() === ['Keine', 'WindFree', 'Schnell'], $offered());
+check('Aktive Voreinstellung bleibt in der Auswahl', $offered() === ['Keine', 'Schnell', 'WindFree'], $offered());
 receive($gw, EG . '/climate/klimaanlage/preset/state', 'none');
 check('Danach nicht mehr', $offered() === ['Keine', 'WindFree']);
 RequestAction(vid($dev, 'Preset'), 7);
@@ -1074,6 +1074,17 @@ setProp($other, 'Presets', 'WindFree, Eco, Quiet, Sleep, Fast');
 Stub::$instances[$other]->__setAttr('SeenPresets', '[]');
 check('Einstellung mit Originalnamen', $preset(2) === 'Quiet' && $preset(3) === 'Fast');
 
+$unsorted = [];
+foreach (Stub::$objects as $id => $object) {
+    $options = json_decode(is_array($object['profile'] ?? '') ? ($object['profile']['OPTIONS'] ?? '[]') : '[]', true) ?: [];
+    $numbers = array_column($options, 'Value');
+    $sorted = $numbers;
+    sort($sorted);
+    if ($numbers !== $sorted) {
+        $unsorted[] = $object['name'] . ': ' . implode(', ', $numbers);
+    }
+}
+check('Auswahllisten aufsteigend (WebFront zeigt sonst den falschen Eintrag)', $unsorted === [], $unsorted);
 check('Alle Texte übersetzt', Stub::$missingTranslations === [], array_keys(Stub::$missingTranslations));
 check('Archiv: keine Warnung von Symcon', array_filter(Stub::$log, fn($l) => str_contains($l, 'AC_SetAggregationType')) === []);
 check('Kein Buffer zu groß', array_filter(Stub::$log, fn($l) => str_contains($l, '[WARNUNG] Buffer')) === []);

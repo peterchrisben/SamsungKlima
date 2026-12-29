@@ -5,7 +5,8 @@
 | Build 1 und 2 | Einrichten, Werte, Steuern, Raumfühler, Push, App, Neustart | – | ok (22.–26.12.2026) |
 | ESP kommt zurück | WLAN des ESP sperren und wieder freigeben: „Verbindung“ wird von selbst Online | nach dem Update | ok, nach 12 s (29.12.2026) |
 | Betriebszustand | Heizen: Läuft an, dann Heizt; Soll erreicht: Wartet | nach dem Update | ok (29.12.2026) |
-| Voreinstellungen | Auswahl wechselt mit der Betriebsart, „Schnell“ wirkt | nach dem Update | Auswahl beim Heizen ok (29.12.2026), Wechsel und „Schnell“ offen |
+| Voreinstellungen | Auswahl wechselt mit der Betriebsart, „Schnell“ wirkt | nach dem Update | ok beim Heizen, wenn „Heizt“ (29.12.2026); Wechsel der Betriebsart offen |
+| Voreinstellung im WebFront | der markierte Eintrag stimmt bei allen Voreinstellungen | nach dem Update | offen (Build 11) |
 | Abschalttimer | 30 Minuten stellen, Gerät geht aus | danach | ok (29.12.2026) |
 | Archiv-Knopf | Rückfrage, danach ✓ und Archiv-Typ „Zähler“ | danach | ok mit Build 8 (29.12.2026) |
 | Neustart Symcon | „Verbindung“ kurz „Wird geprüft“, dann Online, keine Offline-Meldung | danach | ok (29.12.2026) |

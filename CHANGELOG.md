@@ -2,6 +2,11 @@
 
 ## Version 1.0
 
+### Build 11 (29.12.2026)
+
+#### Behoben
+- WebFront: Bei „Voreinstellung“ war der falsche Eintrag markiert, z. B. „Schnell“ statt „Eco“. Die Auswahl ist jetzt nach Nummern sortiert.
+
 ### Build 10 (29.12.2026)
 
 #### Neu

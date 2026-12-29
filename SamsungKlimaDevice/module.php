@@ -927,6 +927,7 @@ class SamsungKlimaDevice extends IPSModule
                 $number = $this->PresetNumbers()[mb_strtolower($name)];
                 $texts[$number] ??= $number === SamsungKlimaCatalog::PRESET_FAST ? $this->Translate('Fast') : $name;
             }
+            ksort($texts); // the old WebFront marks the wrong entry if the numbers are not in ascending order
             return $isWritable ? $this->PresetsOfMode($texts) : $texts;
         }
         if ($ident === 'Fan' && $isWritable && !$this->ReadAttributeBoolean('Turbo')) {

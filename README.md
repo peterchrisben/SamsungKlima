@@ -2,7 +2,7 @@
 
 Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 am Gerätebus F1/F2. Der ESP läuft mit **ESPHome** und schickt alle Werte per MQTT an Symcon – lokal, ohne Samsung-Cloud und ohne SmartThings-Abo.
 
-**Aktuelle Version:** 1.0 (Build 10)
+**Aktuelle Version:** 1.0 (Build 11)
 
 ## Inhalt
 
@@ -112,7 +112,7 @@ Eine Variable entsteht erst, wenn das Klimagerät den Wert meldet. Codes wie der
 
 - **Ein/Aus und Betriebsart sind getrennt:** Die Betriebsart lässt sich auch im ausgeschalteten Zustand wählen und schaltet nicht ein.
 - **Voreinstellung und Trocknen Komfort** schließen sich aus.
-- Welche Voreinstellung in welcher Betriebsart geht, entscheidet das Klimagerät. Das Modul sperrt nichts.
+- Welche Voreinstellung in welcher Betriebsart geht, entscheidet das Klimagerät. Das Modul sperrt nichts. Beim Heizen nahm das getestete Gerät sie an, sobald „Betriebszustand“ auf „Heizt“ stand, das dauert nach dem Einschalten einige Minuten.
 - „Turbo“ als Lüfterstufe wird erst angeboten, wenn das Klimagerät sie einmal gemeldet hat.
 
 Zahlen der Variablen für Skripte:

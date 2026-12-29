@@ -167,7 +167,7 @@ check('Überblick Gerät', str_contains($f['elements'][0]['caption'], '● Verbu
 check('Panel Werte', item($f, 'ValuesPanel')['caption'] === 'Werte – 18 von 28 angelegt', item($f, 'ValuesPanel')['caption']);
 check('Zuordnung alles erkannt', item($f, 'MappingPanel')['caption'] === 'Zuordnung – alles erkannt', item($f, 'MappingPanel')['caption']);
 check('Assistent bleibt zu', item($f, 'SetupWizard')['visible'] === false && item($f, 'StartSetup') === null);
-check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 8) vom 29.12.2026'), end($f['actions'])['caption']);
+check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 10) vom 29.12.2026'), end($f['actions'])['caption']);
 IPS_RequestAction($dev, 'Select', 'all');
 $all = json_decode(Stub::$instances[$dev]->__formFields()['Values']['values'], true);
 check('Knopf „Alle“', count($all) === 28 && !in_array(false, array_column($all, 'Show'), true));
@@ -627,6 +627,42 @@ Stub::$instances[$dev]->__setAttr('Signatures', json_encode(['Online' => 'alt'])
 IPS_ApplyChanges($dev);
 check('Verbindung neu als Zahl, Name bleibt', Stub::$objects[vid($dev, 'Online')]['vtype'] === 1 && val($dev, 'Online') === 1 && IPS_GetName(vid($dev, 'Online')) === 'Meine Verbindung');
 
+sent($gw);
+// ---------------------------------------------------------------- own energy meter
+$rowOf = fn(string $ident): array => array_column(item(form($dev), 'Values')['values'], null, 'Ident')[$ident] ?? [];
+check('Zähler: ohne Auswahl nichts', vid($dev, 'PowerExtern') === 0 && vid($dev, 'EnergyExtern') === 0 && $rowOf('PowerExtern') === [] && item(form($dev), 'MeterPanel')['caption'] === 'Externe Energiemessung – nicht benutzt', item(form($dev), 'MeterPanel')['caption']);
+$meterW = Stub_CreateVariable(2, 1012.4, 'Shelly Leistung');
+$meterE = Stub_CreateVariable(2, 418.207, 'Shelly Energie');
+setProp($dev, 'PowerSource', $meterW);
+check('Nur Leistung', val($dev, 'PowerExtern') === 1012.4 && vid($dev, 'EnergyExtern') === 0 && item(form($dev), 'MeterPanel')['caption'] === 'Externe Energiemessung – 1012 W', item(form($dev), 'MeterPanel')['caption']);
+check('Archiv: weiter der Wert des Klimageräts', str_contains(item(form($dev), 'ArchiveLine')['caption'], 'Energieverbrauch –'));
+setProp($dev, 'EnergySource', $meterE);
+$meterIds = [vid($dev, 'PowerExtern'), vid($dev, 'EnergyExtern')];
+check('Zählerstand, Werte des Klimageräts bleiben', val($dev, 'EnergyExtern') === 418.207 && vid($dev, 'Energy') > 0 && vid($dev, 'PowerNow') > 0 && str_contains(item(form($dev), 'MeterPanel')['caption'], '418,207 kWh'));
+check('Referenzen', array_diff([$meterW, $meterE], Stub::$instances[$dev]->__references()) === []);
+SetValue($meterW, 0.0);
+SetValue($meterE, 418.5);
+check('Zähler ändert sich', val($dev, 'PowerExtern') === 0.0 && val($dev, 'EnergyExtern') === 418.5);
+$button = item(form($dev), 'ArchiveButton');
+check('Archiv: jetzt der externe Zähler', $button['visible'] === true && str_contains($button['confirm'], '„Energieverbrauch extern“') && item(form($dev), 'ArchivePanel')['caption'] === 'Archiv – 1 Variable fehlt', $button);
+IPS_RequestAction($dev, 'Archive', '');
+check('… als Zähler archiviert', Stub::$archived[$meterIds[1]] === true && Stub::$aggregation[$meterIds[1]] === 1 && $field($dev, 'ArchivePanel') === 'Archiv – vollständig');
+SetValue($meterE, 500000.0);
+setProp($dev, 'EnergyUnit', 1);
+check('Wh wird umgerechnet', val($dev, 'EnergyExtern') === 500.0);
+$textMeter = Stub_CreateVariable(3, 'unavailable', 'Text');
+setProp($dev, 'EnergySource', $textMeter);
+check('Keine Zahl: letzter Wert bleibt', val($dev, 'EnergyExtern') === 500.0 && str_contains(item(form($dev), 'MeterPanel')['caption'], 'kein gültiger Wert'));
+setProp($dev, 'EnergySource', $meterIds[1]);
+check('Eigene Variable gewählt: zählt nicht', val($dev, 'EnergyExtern') === 500.0 && !in_array($meterIds[1], Stub::$instances[$dev]->__references(), true));
+IPS_RequestAction($dev, 'Details', 'PowerExtern');
+check('Details nennen den Zähler', str_contains(Stub::$instances[$dev]->__formFields()['Details']['caption'], 'Shelly Leistung'));
+setProp($dev, 'PowerSource', 0);
+setProp($dev, 'EnergySource', 0);
+check('Abgewählt: Variablen bleiben mit ihrer ID, Referenzen weg', [vid($dev, 'PowerExtern'), vid($dev, 'EnergyExtern')] === $meterIds && !array_intersect([$meterW, $meterE], Stub::$instances[$dev]->__references()));
+check('Archiv: wieder der Wert des Klimageräts', str_contains(item(form($dev), 'ArchiveLine')['caption'], 'Energieverbrauch –'));
+check('Nichts ans Klimagerät gesendet', sent($gw) === []);
+
 // ---------------------------------------------------------------- window contacts and setback
 const DG = 'samsung/klima/dg/wohnzimmer';
 burst($gw, DG, ['switch/power/state' => 'ON', 'select/betriebsmodus/state' => 'Heat', 'number/solltemperatur/state' => '22.000000', 'climate/klimaanlage/preset/state' => 'Eco', 'climate/klimaanlage/fan_mode/state' => 'low']);
@@ -1012,6 +1048,31 @@ check('KNX: beschreibt nur', Stub::$objects === $objects && sent($gw) === []);
 $empty = Stub::CreateInstance('SamsungKlimaDevice');
 check('KNX: leer ohne Variablen', Stub::$instances[$empty]->GetKNXDescription() === '');
 check('KNX: nicht am Gateway und Konfigurator', !method_exists('SamsungKlimaGateway', 'GetKNXDescription') && !method_exists('SamsungKlimaConfigurator', 'GetKNXDescription'));
+
+// ---------------------------------------------------------------- presets with the original names of the ESPHome component
+$q = 'samsung/klima/x/original';
+burst($gw, $q, ['switch/power/state' => 'ON', 'select/betriebsmodus/state' => 'Heat', 'climate/klimaanlage/preset/state' => 'none']);
+$other = Stub::CreateInstance('SamsungKlimaDevice', ['Topic' => $q, 'AllowControl' => true], 0, $gw);
+sent($gw);
+$preset = function (int $number) use ($gw, $other): string { RequestAction(vid($other, 'Preset'), $number); buffer($other, 'Pending', '{}'); return sent($gw)[0]['Payload']; };
+$says = fn(string $name) => receive($gw, "$q/climate/klimaanlage/preset/state", $name);
+check('Name aus der Einstellung', $preset(2) === 'Leise');
+$says('Quiet');
+check('„Quiet“ gemeldet: gleiche Nummer', val($other, 'Preset') === 2);
+$says('Fast');
+$says('none');
+check('… und so gesendet', $preset(2) === 'Quiet' && $preset(3) === 'Fast' && $preset(7) === 'Eco');
+$says('Leise');
+$says('none');
+check('Im ESP umbenannt: letzter Name zählt', $preset(2) === 'Leise');
+$says('Leise');
+$says('Quiet');
+$says('Leise');
+$says('none');
+check('Nichts doppelt gemerkt', count(json_decode(Stub::$instances[$other]->__getAttr('SeenPresets'), true)) === 3);
+setProp($other, 'Presets', 'WindFree, Eco, Quiet, Sleep, Fast');
+Stub::$instances[$other]->__setAttr('SeenPresets', '[]');
+check('Einstellung mit Originalnamen', $preset(2) === 'Quiet' && $preset(3) === 'Fast');
 
 check('Alle Texte übersetzt', Stub::$missingTranslations === [], array_keys(Stub::$missingTranslations));
 check('Archiv: keine Warnung von Symcon', array_filter(Stub::$log, fn($l) => str_contains($l, 'AC_SetAggregationType')) === []);

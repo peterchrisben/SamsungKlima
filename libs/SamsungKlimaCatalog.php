@@ -50,6 +50,8 @@ final class SamsungKlimaCatalog
         'Energy'      => [self::GROUP_ENERGY, 'Energy consumption', VARIABLETYPE_FLOAT, 'kwh', 41, true, ['sensor/energieverbrauch', 'sensor/outdoor_cumulative_energy']],
         'Current'     => [self::GROUP_ENERGY, 'Current (ampere)', VARIABLETYPE_FLOAT, 'ampere', 42, false, ['sensor/stromst__rke', 'sensor/stromstaerke', 'sensor/outdoor_current']],
         'Voltage'     => [self::GROUP_ENERGY, 'Voltage', VARIABLETYPE_FLOAT, 'volt', 43, false, ['sensor/spannung', 'sensor/outdoor_voltage']],
+        'PowerExtern' => [self::GROUP_ENERGY, 'Power external', VARIABLETYPE_FLOAT, 'watt', 44, true, []], // only with an own meter
+        'EnergyExtern' => [self::GROUP_ENERGY, 'Energy consumption external', VARIABLETYPE_FLOAT, 'kwh', 45, true, []],
 
         'Online'      => [self::GROUP_DEVICE, 'Connection', VARIABLETYPE_INTEGER, 'online', 60, true, []],
         'State'       => [self::GROUP_DEVICE, 'Operating state', VARIABLETYPE_INTEGER, 'state', 59, true, []], // from power, mode and outdoor unit
@@ -81,6 +83,7 @@ final class SamsungKlimaCatalog
         'Room' => 'temperature', 'RoomExtern' => 'temperature', 'Humidity' => 'humidity', 'Outside' => 'temperature',
         'EvaIn' => 'temperature', 'EvaOut' => 'temperature', 'UnitTarget' => 'temperature',
         'PowerNow' => 'power', 'Energy' => 'energy', 'Current' => 'current', 'Voltage' => 'voltage',
+        'PowerExtern' => 'power', 'EnergyExtern' => 'energy',
         'Online' => 'status', 'State' => 'status', 'Stale' => 'state', 'WindowOpen' => 'state', 'ErrorCode' => 'number', 'Signal' => 'number',
         'OutdoorMode' => 'text', 'OutdoorHeat' => 'text', 'Version' => 'text', 'Address' => 'text'
     ];

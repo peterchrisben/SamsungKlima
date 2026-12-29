@@ -70,6 +70,9 @@ class SamsungKlimaDevice extends IPSModule
         $this->RegisterPropertyBoolean('PresetsOfMode', true); // offer only the presets that go with the mode
 
         $this->RegisterPropertyInteger('RoomSensor', 0);      // own temperature variable, only for the display
+        $this->RegisterPropertyInteger('PowerSource', 0);     // own meter: power in W …
+        $this->RegisterPropertyInteger('EnergySource', 0);    // … and counter
+        $this->RegisterPropertyInteger('EnergyUnit', 0);      // unit of the counter: 0 = kWh, 1 = Wh
         $this->RegisterPushProperties();
         $this->RegisterComfort();
 
@@ -132,6 +135,12 @@ class SamsungKlimaDevice extends IPSModule
             case VM_UPDATE:
                 if ($SenderID === $this->RoomSensor()) {
                     $this->StoreValue('RoomExtern');
+                }
+                if ($SenderID === $this->OwnVariable('PowerSource')) {
+                    $this->StoreValue('PowerExtern');
+                }
+                if ($SenderID === $this->OwnVariable('EnergySource')) {
+                    $this->StoreValue('EnergyExtern');
                 }
                 if (in_array($SenderID, array_column($this->Contacts(), 'id'), true)) {
                     $this->EvaluateWindows();
@@ -318,11 +327,11 @@ class SamsungKlimaDevice extends IPSModule
         $this->SetBuffer('Gateway', (string) $now);
     }
 
-    /** Follows room sensor and window contacts and forgets the ones used before. */
+    /** Follows room sensor, meter and window contacts and forgets the ones used before. */
     private function WatchVariables(): void
     {
         $before = json_decode($this->GetBuffer('Watched'), true) ?: [];
-        $now = array_values(array_unique(array_filter(array_merge([$this->RoomSensor()], array_column($this->Contacts(), 'id')))));
+        $now = array_values(array_unique(array_filter(array_merge([$this->RoomSensor(), $this->OwnVariable('PowerSource'), $this->OwnVariable('EnergySource')], array_column($this->Contacts(), 'id')))));
         foreach (array_diff($before, $now) as $id) {
             $this->UnregisterMessage($id, VM_UPDATE);
         }
@@ -344,6 +353,21 @@ class SamsungKlimaDevice extends IPSModule
     {
         $id = $this->RoomSensor();
         return $id > 0 && IPS_VariableExists($id) ? SamsungKlimaCatalog::Number((string) GetValue($id)) : null;
+    }
+
+    /** Variable chosen for the own meter, 0 = none. Values of this air conditioner itself do not count, they would feed themselves. */
+    private function OwnVariable(string $property): int
+    {
+        $id = $this->ReadPropertyInteger($property);
+        return $id >= 10000 && !(IPS_ObjectExists($id) && IPS_GetParent($id) === $this->InstanceID) ? $id : 0;
+    }
+
+    /** Value of the own meter in W or kWh, null = none chosen, deleted or no number. */
+    private function MeterValue(string $property): ?float
+    {
+        $id = $this->OwnVariable($property);
+        $value = $id > 0 && IPS_VariableExists($id) ? SamsungKlimaCatalog::Number((string) GetValue($id)) : null;
+        return $value !== null && $property === 'EnergySource' && $this->ReadPropertyInteger('EnergyUnit') === 1 ? $value / 1000 : $value;
     }
 
     /** Fetches the reported entities and values of this air conditioner. */
@@ -442,11 +466,16 @@ class SamsungKlimaDevice extends IPSModule
     {
         $changed = false;
         $preset = trim((string) $this->Raw('Preset'));
-        $seen = $this->ReadJson('SeenPresets');
-        if ($preset !== '' && mb_strtolower($preset) !== 'none' && !in_array($preset, $seen, true) && !isset($this->PresetNumbers()[mb_strtolower($preset)])) {
-            $seen[] = $preset;
-            $this->WriteAttributeString('SeenPresets', json_encode($seen, self::JSON_FLAGS));
-            $changed = true;
+        if ($preset !== '' && mb_strtolower($preset) !== 'none') {
+            $seen = $this->ReadJson('SeenPresets');
+            $number = $this->PresetNumbers()[mb_strtolower($preset)] ?? null;
+            // Unknown so far, or known under another name ("Leise" in the setting, "Quiet" in ESPHome): the last reported counts
+            if ($number === null ? !in_array($preset, $seen, true) : $this->PresetWords()[$number] !== $preset) {
+                $seen = array_values(array_diff($seen, [$preset]));
+                $seen[] = $preset;
+                $this->WriteAttributeString('SeenPresets', json_encode($seen, self::JSON_FLAGS));
+                $changed = true;
+            }
         }
         $fan = strtolower((string) $this->Raw('Fan'));
         if (in_array($fan, ['medium', 'middle'], true) && $this->ReadAttributeBoolean('FanMedium') !== ($fan === 'medium')) {
@@ -512,6 +541,10 @@ class SamsungKlimaDevice extends IPSModule
                 return $this->IsStale();
             case 'RoomExtern':
                 return $this->SensorValue();
+            case 'PowerExtern':
+                return $this->MeterValue('PowerSource');
+            case 'EnergyExtern':
+                return $this->MeterValue('EnergySource');
             case 'Setback':
                 return $this->ReadAttributeBoolean('SetbackOn');
             case 'WindowOpen':
@@ -808,6 +841,9 @@ class SamsungKlimaDevice extends IPSModule
         if ($ident === 'RoomExtern') {
             return $this->SensorValue() !== null;
         }
+        if ($ident === 'PowerExtern' || $ident === 'EnergyExtern') {
+            return $this->Convert($ident, null) !== null;
+        }
         if ($ident === 'State') {
             return $this->Source('Power') !== null && $this->Source('OutdoorMode') !== null;
         }
@@ -916,14 +952,37 @@ class SamsungKlimaDevice extends IPSModule
     private function PresetNames(): array
     {
         $names = [];
-        foreach (array_merge(explode(',', $this->ReadPropertyString('Presets')), $this->ReadJson('SeenPresets')) as $name) {
-            $name = trim(SamsungKlimaCatalog::Text((string) $name)); // Build 1 remembered umlauts garbled
-            if ($name !== '' && mb_strtolower($name) !== 'none') {
-                $names[mb_strtolower($name)] ??= $name;
-            }
+        foreach ($this->AllPresetNames() as $name) {
+            $names[mb_strtolower($name)] ??= $name;
         }
         $own = array_slice(array_diff_key($names, SamsungKlimaCatalog::PRESET_NUMBERS), SamsungKlimaCatalog::PRESET_OWN_MAX);
         return array_values(array_diff_key($names, $own));
+    }
+
+    /** Setting first, then the reported ones in the order they were reported; the same preset may appear twice. */
+    private function AllPresetNames(): array
+    {
+        $names = [];
+        foreach (array_merge(explode(',', $this->ReadPropertyString('Presets')), $this->ReadJson('SeenPresets')) as $name) {
+            $name = trim(SamsungKlimaCatalog::Text((string) $name)); // Build 1 remembered umlauts garbled
+            if ($name !== '' && mb_strtolower($name) !== 'none') {
+                $names[] = $name;
+            }
+        }
+        return $names;
+    }
+
+    /** Number of the variable => name to send. Several names for one number: the one reported last. */
+    private function PresetWords(): array
+    {
+        $numbers = $this->PresetNumbers();
+        $words = [0 => 'none'];
+        foreach ($this->AllPresetNames() as $name) {
+            if (isset($numbers[mb_strtolower($name)])) {
+                $words[$numbers[mb_strtolower($name)]] = $name;
+            }
+        }
+        return $words;
     }
 
     /** Preset in lower case => number of the variable. */
@@ -999,13 +1058,19 @@ class SamsungKlimaDevice extends IPSModule
     // ------------------------------------------------------------ archive (evaluations only ever come from there)
 
     /** "ok", "off" = not archived, "type" = archived, but not as counter, "missing" = variable not created. */
+    /** Counter needed for the consumption per day: the own meter if there is one. */
+    private function ArchiveIdent(): string
+    {
+        return $this->OwnVariable('EnergySource') > 0 ? 'EnergyExtern' : 'Energy';
+    }
+
     private function ArchiveState(): string
     {
-        $id = @$this->GetIDForIdent('Energy');
+        $id = @$this->GetIDForIdent($this->ArchiveIdent());
         if ($id === false) {
             return 'missing';
         }
-        if (!$this->IsArchived('Energy')) {
+        if (!$this->IsArchived($this->ArchiveIdent())) {
             return 'off';
         }
         return AC_GetAggregationType($this->ArchiveID(), $id) === self::COUNTER ? 'ok' : 'type';
@@ -1013,8 +1078,21 @@ class SamsungKlimaDevice extends IPSModule
 
     private function EnergyName(): string
     {
-        $id = @$this->GetIDForIdent('Energy');
-        return $id !== false ? IPS_GetName($id) : $this->Translate(SamsungKlimaCatalog::VALUES['Energy'][1]);
+        $id = @$this->GetIDForIdent($this->ArchiveIdent());
+        return $id !== false ? IPS_GetName($id) : $this->Translate(SamsungKlimaCatalog::VALUES[$this->ArchiveIdent()][1]);
+    }
+
+    /** "1012 W  ·  418,207 kWh" for the caption of the section. */
+    private function MeterText(): string
+    {
+        $parts = [];
+        foreach (['PowerExtern' => 'PowerSource', 'EnergyExtern' => 'EnergySource'] as $ident => $property) {
+            if ($this->OwnVariable($property) > 0) {
+                $value = $this->MeterValue($property);
+                $parts[] = $value === null ? $this->Translate('no valid value') : $this->FormatValue($ident, $value);
+            }
+        }
+        return $parts === [] ? $this->Translate('not used') : implode('  ·  ', $parts);
     }
 
     private function ArchiveCaption(): string
@@ -1039,7 +1117,7 @@ class SamsungKlimaDevice extends IPSModule
     {
         if ($this->ArchiveState() === 'off' && $this->ArchiveID() > 0) {
             $archive = $this->ArchiveID();
-            $id = $this->GetIDForIdent('Energy');
+            $id = $this->GetIDForIdent($this->ArchiveIdent());
             AC_SetLoggingStatus($archive, $id, true); // first: Symcon only accepts the type for an archived variable
             AC_SetAggregationType($archive, $id, self::COUNTER);
             if (IPS_HasChanges($archive)) {
@@ -1197,10 +1275,7 @@ class SamsungKlimaDevice extends IPSModule
                 $words = SamsungKlimaCatalog::SWING_COMMANDS;
                 break;
             case 'Preset':
-                $words = [0 => 'none'];
-                foreach ($this->PresetNames() as $name) {
-                    $words[$this->PresetNumbers()[mb_strtolower($name)]] ??= $name;
-                }
+                $words = $this->PresetWords();
                 break;
         }
         if (!isset($words[$number])) {
@@ -1328,6 +1403,10 @@ class SamsungKlimaDevice extends IPSModule
         switch ($ident) {
             case 'RoomExtern':
                 return $this->RoomSensor() > 0;
+            case 'PowerExtern':
+                return $this->OwnVariable('PowerSource') > 0;
+            case 'EnergyExtern':
+                return $this->OwnVariable('EnergySource') > 0;
             case 'WindowOpen':
                 return $this->Contacts() !== [];
             case 'Setback':
@@ -1438,6 +1517,9 @@ class SamsungKlimaDevice extends IPSModule
         if ($ident === 'RoomExtern') {
             $id = $this->RoomSensor();
             $text = sprintf($this->Translate('Own sensor: %s'), $id > 0 && IPS_VariableExists($id) ? IPS_GetLocation($id) . ' (' . $id . ')' : '–');
+        } elseif ($ident === 'PowerExtern' || $ident === 'EnergyExtern') {
+            $id = $this->OwnVariable($ident === 'PowerExtern' ? 'PowerSource' : 'EnergySource');
+            $text = sprintf($this->Translate('Own meter: %s'), $id > 0 && IPS_VariableExists($id) ? IPS_GetLocation($id) . ' (' . $id . ')' : '–');
         } elseif (SamsungKlimaCatalog::VALUES[$ident][6] === []) {
             $text = $this->Translate('Provided by the module itself.');
         } elseif ($source === null) {
@@ -1510,6 +1592,12 @@ class SamsungKlimaDevice extends IPSModule
                         ? $this->Translate('not used')
                         : ($value === null ? $this->Translate('no valid value') : $this->FormatValue('RoomExtern', $value)));
                     break;
+                case 'MeterPanel':
+                    if (!$hasTopic) {
+                        continue 2;
+                    }
+                    $item['caption'] = sprintf($this->Translate('External energy meter – %s'), $this->MeterText());
+                    break;
                 case 'WindowPanel':
                 case 'SetbackPanel':
                     if (!$hasTopic) {
@@ -1527,7 +1615,7 @@ class SamsungKlimaDevice extends IPSModule
                     }
                     break;
                 case 'ArchivePanel':
-                    if (!$hasTopic || $this->Source('Energy') === null) {
+                    if (!$hasTopic || ($this->Source('Energy') === null && $this->ArchiveIdent() === 'Energy')) {
                         continue 2;
                     }
                     $item['caption'] = $this->ArchiveCaption();

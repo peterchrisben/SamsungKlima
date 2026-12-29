@@ -7,13 +7,14 @@
 | Betriebszustand | Heizen: Läuft an, dann Heizt; Soll erreicht: Wartet | nach dem Update | ok (29.12.2026) |
 | Voreinstellungen | Auswahl wechselt mit der Betriebsart, „Schnell“ wirkt | nach dem Update | Auswahl beim Heizen ok (29.12.2026), Wechsel und „Schnell“ offen |
 | Abschalttimer | 30 Minuten stellen, Gerät geht aus | danach | ok (29.12.2026) |
-| Archiv-Knopf | Rückfrage, danach ✓ und Archiv-Typ „Zähler“ | danach | Fehler in Build 6, behoben in Build 7, erneut prüfen |
+| Archiv-Knopf | Rückfrage, danach ✓ und Archiv-Typ „Zähler“ | danach | ok mit Build 8 (29.12.2026) |
 | Neustart Symcon | „Verbindung“ kurz „Wird geprüft“, dann Online, keine Offline-Meldung | danach | ok (29.12.2026) |
 | Darstellung | neue Variablen in der Symcon-App | danach | offen (Build 3) |
 | connect2KNX: Beschreibung | `SKLIMAD_GetKNXDescription` per Skript abfragen, Text zurückschicken | nach dem Update | ok (29.12.2026), „Fenster offen“ noch nicht dabei |
 | connect2KNX: Bus | Klimagerät im Device wählen, Betriebsart 20.105 in beide Richtungen | mit KNX-Anlage, connect2KNX ab Build 217 | offen (Build 4) |
 | Absenkung | an und aus, Fernbedienung dazwischen | nach dem Update | ok (29.12.2026) |
-| IDs bleiben | Absenkung auf 0 und zurück: „Absenkung“ und „Sollwert am Gerät“ behalten ihre ID | nach dem Update | offen (Build 8) |
+| IDs bleiben | Absenkung auf 0 und zurück: „Absenkung“ und „Sollwert am Gerät“ behalten ihre ID | nach dem Update | ok (29.12.2026) |
+| Externe Energiemessung | Leistung und Zählerstand eines Shelly auswählen, Werte vergleichen, Archiv-Knopf | nach dem Update | offen (Build 10) |
 | Fensterkontakt | aus/an, Lüften und zurück, Lüfterstufe und Voreinstellung wieder da | nach dem Update | offen (Build 6) |
 | Fensterkontakt beim Kühlen | herunterregeln, WindFree nach dem Lüften | im Sommer | offen (Build 6) |
 | Abtauen | Zustand „Taut ab“ | bei Frost | offen |
@@ -24,4 +25,5 @@
 # Nächste Builds
 
 - Kachel (Tagesverbrauch nur aus dem Archiv von Symcon)
+- Multisplit: mehrere Innengeräte an einem ESP
 - Später: weitere Verbindungswege

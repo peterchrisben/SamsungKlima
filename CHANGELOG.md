@@ -2,6 +2,20 @@
 
 ## Version 1.0
 
+### Build 10 (29.12.2026)
+
+#### Neu
+- Externe Energiemessung: Leistung und Zählerstand eines Shelly oder eines anderen Zählers auswählen. Neue Werte „Leistung extern“ und „Energieverbrauch extern“, auch für connect2KNX.
+- Der Archiv-Knopf nimmt den externen Zähler, wenn einer gewählt ist.
+
+### Build 9 (29.12.2026)
+
+#### Behoben
+- Voreinstellungen mit anderen Namen im ESP: Heißt sie dort „Quiet“ statt „Leise“, sendet das Modul jetzt den Namen, den der ESP zuletzt gemeldet hat.
+
+#### Dokumentation
+- Einrichtung des ESP: was bei einem vorhandenen ESP zu ergänzen ist, dazu eine Beispieldatei zum Kopieren (`esphome/samsung-klima.yaml`).
+
 ### Build 8 (29.12.2026)
 
 #### Geändert

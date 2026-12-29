@@ -55,6 +55,56 @@
             ]
         },
         {
+            "type": "ExpansionPanel",
+            "name": "MeterPanel",
+            "caption": "External energy meter",
+            "items": [
+                {
+                    "type": "SelectVariable",
+                    "name": "PowerSource",
+                    "caption": "Power (W)",
+                    "width": "420px"
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "SelectVariable",
+                            "name": "EnergySource",
+                            "caption": "Counter",
+                            "width": "420px"
+                        },
+                        {
+                            "type": "Select",
+                            "name": "EnergyUnit",
+                            "caption": "Unit of the counter",
+                            "width": "220px",
+                            "options": [
+                                {
+                                    "caption": "kWh",
+                                    "value": 0
+                                },
+                                {
+                                    "caption": "Wh",
+                                    "value": 1
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "type": "Label",
+                    "caption": "Shelly or any other meter. Both fields are optional. The values of the air conditioner are kept as well.",
+                    "italic": true
+                },
+                {
+                    "type": "Label",
+                    "caption": "If the meter measures several air conditioners together, the value applies to all of them. Then choose it for one air conditioner only, otherwise the consumption counts twice.",
+                    "italic": true
+                }
+            ]
+        },
+        {
             "type": "CheckBox",
             "name": "AllowControl",
             "caption": "Allow control (switch the air conditioner from Symcon)"

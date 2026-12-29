@@ -2,7 +2,7 @@
 
 Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 am Gerätebus F1/F2. Der ESP läuft mit **ESPHome** und schickt alle Werte per MQTT an Symcon – lokal, ohne Samsung-Cloud und ohne SmartThings-Abo.
 
-**Aktuelle Version:** 1.0 (Build 8)
+**Aktuelle Version:** 1.0 (Build 10)
 
 ## Inhalt
 
@@ -12,7 +12,7 @@ Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 
 4. [Werte](#4-werte)
 5. [Steuern](#5-steuern)
 6. [Andere Namen in ESPHome](#6-andere-namen-in-esphome)
-7. [Externer Raumfühler](#7-externer-raumfühler)
+7. [Externer Raumfühler, externe Energiemessung](#7-externer-raumfühler-externe-energiemessung)
 8. [Push-Nachrichten](#8-push-nachrichten)
 9. [Betriebszustand, Abschalttimer, Archiv](#9-betriebszustand-abschalttimer-archiv)
 10. [Fensterkontakte](#10-fensterkontakte)
@@ -31,10 +31,10 @@ Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 
 | **Samsung Klima Gerät** | Gateway | ein Klimagerät: Werteliste, Steuerung, Variablen direkt darunter |
 
 - Kein Abfragen: Der ESP sendet von selbst.
-- Bis zu 35 Werte je Klimagerät, einzeln wählbar. Archivierte Variablen bleiben auch ohne Haken erhalten.
+- Bis zu 37 Werte je Klimagerät, einzeln wählbar. Archivierte Variablen bleiben auch ohne Haken erhalten.
 - Steuern nach Freigabe: Ein/Aus, Betriebsart, Solltemperatur, Lüfterstufe, Lamellen, Voreinstellung (WindFree, Eco …), Trocknen Komfort, automatische Reinigung.
 - Erkennt, wenn vom Klimagerät oder vom ESP nichts mehr kommt.
-- Zeigt auf Wunsch die Temperatur eines eigenen Raumfühlers.
+- Zeigt auf Wunsch die Temperatur eines eigenen Raumfühlers und den Verbrauch eines eigenen Zählers (z. B. Shelly).
 - Fensterkontakte: Klimagerät aus, herunterregeln oder nur lüften, solange ein Fenster offen ist.
 - Absenkung per Schalter, z. B. nachts über einen Wochenplan.
 - Push-Nachrichten an Visualisierung oder Pushover.
@@ -53,6 +53,35 @@ Entwickelt nach der Schnittstelle von AR70F09C1AWNEU und AR70F18C1AWNEU mit ESPH
 
 ## 3. Einrichtung
 
+### ESP läuft schon
+
+Der ESP sendet bisher z. B. an Home Assistant? Dann in seiner ESPHome-Datei nur MQTT ergänzen und neu installieren:
+
+```yaml
+mqtt:
+  broker: 192.168.1.10                       # IP-Adresse von Symcon
+  username: !secret mqtt_username            # wie im MQTT-Server von Symcon
+  password: !secret mqtt_password
+  topic_prefix: samsung/klima/eg/wohnzimmer  # je Klimagerät anders
+  discovery: false
+```
+
+- `climate:` muss in der Datei vorhanden sein. Damit gehen schon Ein/Aus, Betriebsart, Solltemperatur, Lüfter, Lamellen, Voreinstellung und Raumtemperatur.
+- Weitere Werte erkennt das Modul an den üblichen Namen. Was fehlt, wählt man im Klimagerät unter **Zuordnung** aus.
+- Heißen die Voreinstellungen im ESP anders (im Original „Quiet“ und „Fast“ statt „Leise“ und „Schnellkühlung“), dort auch die Liste „Voreinstellungen“ anpassen.
+- Wird Home Assistant nicht mehr benutzt, die Zeile `api:` entfernen. Sonst startet der ESP ohne Verbindung dorthin regelmäßig neu.
+
+### Neu anfangen
+
+1. Hardware: M5Stack ATOM Lite mit ATOMIC RS485 Base, angeschlossen an F1/F2. Wie das geht, zeigt die [Anleitung der Komponente](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/blob/main/docs_src/wiki/Hardware-Installation.md).
+2. In Symcon eine Instanz **MQTT Server** anlegen (Port 1883), mit Benutzer und Passwort.
+3. Die Beispieldatei [esphome/samsung-klima.yaml](esphome/samsung-klima.yaml) in ESPHome übernehmen. Oben im Block `substitutions` Name, Präfix und die IP-Adresse von Symcon eintragen, WLAN und Passwörter in `secrets.yaml`.
+4. Auf den ESP installieren und eine Minute warten. Im Log steht unter „Discovered devices“, welche Adressen am Bus sind. Weichen sie von `20.00.00` (innen) und `10.00.00` (außen) ab, in der Datei ändern und neu installieren.
+
+**Mehrere Innengeräte an einem Außengerät (Multisplit):** Das Modul erkennt je MQTT-Präfix ein Klimagerät. Ein ESP, der mehrere Innengeräte sendet, wird noch nicht unterstützt.
+
+### In Symcon
+
 1. Instanz **Samsung Klima Gateway** anlegen, als Gateway den MQTT-Server wählen.
 2. Im Gateway **Konfigurator anlegen** drücken, danach **Konfigurator öffnen**.
 3. Klimageräte markieren und erstellen. Den Ort wählt man oben unter „Erstelle neue Instanzen in“.
@@ -69,7 +98,7 @@ Von Hand geht es auch: Instanz **Samsung Klima Gerät** anlegen, der Assistent f
 | Messwerte | **Raumtemperatur, Luftfeuchtigkeit, Außentemperatur**, Verdampfer Eintritt, Verdampfer Austritt |
 | Energie | **Momentanleistung, Energieverbrauch**, Stromstärke, Spannung |
 | Gerät | **Verbindung, Letzter Datenempfang, Messwerte veraltet, Fehlercode Außengerät**, Außengerät Betrieb, Außengerät Heizen/Kühlen, ESP gestartet am, ESPHome-Version, IP-Adresse des ESP, WLAN-Signal |
-| Nur wenn eingerichtet | **Ausschalten in, Schaltet aus um** (mit freigegebener Steuerung), **Raumtemperatur extern, Fenster offen, Absenkung, Sollwert am Gerät** |
+| Nur wenn eingerichtet | **Ausschalten in, Schaltet aus um** (mit freigegebener Steuerung), **Raumtemperatur extern, Leistung extern, Energieverbrauch extern, Fenster offen, Absenkung, Sollwert am Gerät** |
 
 Einmal angelegte Variablen behalten ihre ID, auch wenn die Funktion gerade nicht benutzt wird oder die Steuerung gesperrt ist. Entfernt werden sie nur, wenn man sie in der Liste „Werte“ abwählt. Archivierte bleiben auch dann.
 
@@ -101,11 +130,15 @@ Die Namen der Werte legt jeder in ESPHome selbst fest. Das Modul kennt die übli
 
 Ein `select` für die Betriebsart, ein `number` für die Solltemperatur und ein `switch` für Ein/Aus sind empfehlenswert. Fehlen sie, nutzt das Modul die Klima-Entität.
 
-## 7. Externer Raumfühler
+## 7. Externer Raumfühler, externe Energiemessung
 
-Im Klimagerät unter **Externer Raumfühler** eine Temperatur-Variable auswählen. Das Modul legt dann „Raumtemperatur extern“ an und zeigt diese Temperatur im Überblick zuerst. Die Raumtemperatur des Klimageräts bleibt als eigener Wert erhalten. Wählt man den Fühler wieder ab, bleibt „Raumtemperatur extern“ mit dem letzten Wert stehen.
+**Raumfühler:** Im Klimagerät unter **Externer Raumfühler** eine Temperatur-Variable auswählen. Das Modul legt dann „Raumtemperatur extern“ an und zeigt diese Temperatur im Überblick zuerst. Die Raumtemperatur des Klimageräts bleibt als eigener Wert erhalten. Wählt man den Fühler wieder ab, bleibt „Raumtemperatur extern“ mit dem letzten Wert stehen.
 
 Das ist nur eine Anzeige: Das Klimagerät regelt weiter nach seinem eigenen Fühler, das Modul ändert die Solltemperatur nicht.
+
+**Energiemessung:** Unter **Externe Energiemessung** die Variablen eines Shelly oder eines anderen Zählers auswählen: Leistung in W, Zählerstand in kWh oder Wh, eins davon oder beides. Das Modul legt dann „Leistung extern“ und „Energieverbrauch extern“ an, die Werte des Klimageräts bleiben daneben erhalten. Auch das ist nur eine Anzeige. Der Archiv-Knopf nimmt dann den externen Zähler.
+
+Misst ein Zähler mehrere Klimageräte zusammen, gilt der Wert für alle zusammen, das Modul teilt nichts auf. Dann nur bei einem Klimagerät auswählen, sonst zählt der Verbrauch doppelt.
 
 ## 8. Push-Nachrichten
 
@@ -126,7 +159,7 @@ Gesendet wird einmal je Vorfall. Dass etwas wieder in Ordnung ist, steht nur in 
 
 **Ausschalten in** gibt es nur mit freigegebener Steuerung. Wird die Steuerung gesperrt, endet der Timer. Die Variablen bleiben. Er übersteht einen Neustart von Symcon. Wird das Gerät vorher ausgeschaltet, endet er. Ist der ESP im Moment des Ausschaltens offline, versucht es das Modul eine Stunde lang weiter.
 
-**Archiv:** Das Modul speichert selbst keinen Verlauf. Für den Tagesverbrauch muss „Energieverbrauch“ als Zähler archiviert sein. Der Knopf „Benötigte Variablen archivieren“ schaltet das nach einer Rückfrage ein.
+**Archiv:** Das Modul speichert selbst keinen Verlauf. Für den Tagesverbrauch muss „Energieverbrauch“ als Zähler archiviert sein, mit eigenem Zähler „Energieverbrauch extern“. Der Knopf „Benötigte Variablen archivieren“ schaltet das nach einer Rückfrage ein.
 
 ## 10. Fensterkontakte
 

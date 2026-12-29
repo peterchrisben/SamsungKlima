@@ -2,6 +2,12 @@
 
 ## Version 1.0
 
+### Build 8 (29.12.2026)
+
+#### Geändert
+- „Absenkung“, „Sollwert am Gerät“, „Fenster offen“ und „Raumtemperatur extern“ behalten ihre ID, auch wenn die Funktion gerade nicht benutzt wird. Entfernt werden sie nur noch über die Liste „Werte“.
+- Bei einer Absenkung um 0 °C ist der Schalter „Absenkung“ nicht bedienbar.
+
 ### Build 7 (29.12.2026)
 
 #### Behoben

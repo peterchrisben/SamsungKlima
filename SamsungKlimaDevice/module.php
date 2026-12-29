@@ -515,7 +515,7 @@ class SamsungKlimaDevice extends IPSModule
             case 'Setback':
                 return $this->ReadAttributeBoolean('SetbackOn');
             case 'WindowOpen':
-                return $this->Contacts() === [] ? null : $this->WindowIsOpen();
+                return $this->WindowIsOpen(); // without contacts: closed
             case 'Target':
                 $base = $this->TargetState()['base'];
                 if ($base > 0) {
@@ -822,7 +822,13 @@ class SamsungKlimaDevice extends IPSModule
 
     private function IsWritable(string $ident): bool
     {
-        return $this->ReadPropertyBoolean('AllowControl') && in_array($ident, SamsungKlimaCatalog::CONTROLS, true);
+        return $this->ReadPropertyBoolean('AllowControl') && $this->IsControl($ident);
+    }
+
+    /** Can be changed when control is allowed; a setback by 0 degrees would be a switch without effect. */
+    private function IsControl(string $ident): bool
+    {
+        return in_array($ident, SamsungKlimaCatalog::CONTROLS, true) && ($ident !== 'Setback' || $this->ReadPropertyInteger('SetbackDelta') > 0);
     }
 
     private function Display(string $ident, bool $isWritable): array
@@ -1314,6 +1320,11 @@ class SamsungKlimaDevice extends IPSModule
 
     private function IsOffered(string $ident): bool
     {
+        // Once created it stays with its ID, even if control is locked or the function is not used at the moment:
+        // links, archive, scripts and other modules rely on it. Only unticking it in the list removes it.
+        if (@$this->GetIDForIdent($ident) !== false) {
+            return true;
+        }
         switch ($ident) {
             case 'RoomExtern':
                 return $this->RoomSensor() > 0;
@@ -1330,9 +1341,6 @@ class SamsungKlimaDevice extends IPSModule
                     return false;
                 }
                 break;
-        }
-        if (@$this->GetIDForIdent($ident) !== false) {
-            return true; // stays when control is locked, with its ID – other modules and links rely on it
         }
         if (in_array($ident, ['OffTimer', 'OffAt', 'Setback', 'UnitTarget'], true)) {
             return $this->ReadPropertyBoolean('AllowControl');
@@ -1368,7 +1376,7 @@ class SamsungKlimaDevice extends IPSModule
                 'Group'   => $valueGroup === $group ? '' : $this->Translate($valueGroup),
                 'Name'    => $id !== false ? IPS_GetName($id) : $this->Translate($name),
                 'Value'   => $this->IsAvailable($ident) ? $this->FormatValue($ident, $this->Convert($ident, $this->Raw($ident))) : $this->Translate('– not reported'),
-                'Access'  => in_array($ident, SamsungKlimaCatalog::CONTROLS, true) ? $this->Translate('yes') : '–',
+                'Access'  => $this->IsControl($ident) ? $this->Translate('yes') : '–',
                 'Archive' => $this->IsArchived($ident) ? $this->Translate('archived – stays') : '–',
                 'Ident'   => $ident
             ];

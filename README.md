@@ -2,7 +2,7 @@
 
 Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 am Gerätebus F1/F2. Der ESP läuft mit **ESPHome** und schickt alle Werte per MQTT an Symcon – lokal, ohne Samsung-Cloud und ohne SmartThings-Abo.
 
-**Aktuelle Version:** 1.0 (Build 7)
+**Aktuelle Version:** 1.0 (Build 8)
 
 ## Inhalt
 
@@ -71,6 +71,8 @@ Von Hand geht es auch: Instanz **Samsung Klima Gerät** anlegen, der Assistent f
 | Gerät | **Verbindung, Letzter Datenempfang, Messwerte veraltet, Fehlercode Außengerät**, Außengerät Betrieb, Außengerät Heizen/Kühlen, ESP gestartet am, ESPHome-Version, IP-Adresse des ESP, WLAN-Signal |
 | Nur wenn eingerichtet | **Ausschalten in, Schaltet aus um** (mit freigegebener Steuerung), **Raumtemperatur extern, Fenster offen, Absenkung, Sollwert am Gerät** |
 
+Einmal angelegte Variablen behalten ihre ID, auch wenn die Funktion gerade nicht benutzt wird oder die Steuerung gesperrt ist. Entfernt werden sie nur, wenn man sie in der Liste „Werte“ abwählt. Archivierte bleiben auch dann.
+
 Eine Variable entsteht erst, wenn das Klimagerät den Wert meldet. Codes wie der Fehlercode und der Betrieb des Außengeräts werden so angezeigt, wie sie kommen.
 
 **Veraltete Werte:** Kommt länger als eingestellt (30 Minuten) kein Wert vom Klimagerät, steht „Messwerte veraltet“ auf Ja. Eine Warnung in den Meldungen gibt es nur, solange das Klimagerät an ist. Meldet sich auch der ESP selbst so lange nicht, gilt er als offline – auch wenn sein letzter Status „online“ war.
@@ -101,7 +103,7 @@ Ein `select` für die Betriebsart, ein `number` für die Solltemperatur und ein 
 
 ## 7. Externer Raumfühler
 
-Im Klimagerät unter **Externer Raumfühler** eine Temperatur-Variable auswählen. Das Modul legt dann „Raumtemperatur extern“ an und zeigt diese Temperatur im Überblick zuerst. Die Raumtemperatur des Klimageräts bleibt als eigener Wert erhalten.
+Im Klimagerät unter **Externer Raumfühler** eine Temperatur-Variable auswählen. Das Modul legt dann „Raumtemperatur extern“ an und zeigt diese Temperatur im Überblick zuerst. Die Raumtemperatur des Klimageräts bleibt als eigener Wert erhalten. Wählt man den Fühler wieder ab, bleibt „Raumtemperatur extern“ mit dem letzten Wert stehen.
 
 Das ist nur eine Anzeige: Das Klimagerät regelt weiter nach seinem eigenen Fühler, das Modul ändert die Solltemperatur nicht.
 
@@ -149,6 +151,7 @@ Unter **Absenkung** eintragen, um wie viel Grad. Dann gibt es den Schalter „Ab
 
 - „Solltemperatur“ bleibt auf dem normalen Wert, „Sollwert am Gerät“ zeigt, was gerade eingestellt ist.
 - Ist das Klimagerät aus, wirkt die Absenkung nach dem Einschalten.
+- Bei 0 °C steht „Absenkung“ auf Aus und lässt sich nicht schalten. „Sollwert am Gerät“ ist dann gleich der Solltemperatur.
 - Eine Änderung per Fernbedienung oder App rechnet das Modul auf die normale Solltemperatur zurück.
 
 ## 12. Verbindung mit KNX über connect2KNX

@@ -10,9 +10,10 @@
 | Archiv-Knopf | Rückfrage, danach ✓ und Archiv-Typ „Zähler“ | danach | Fehler in Build 6, behoben in Build 7, erneut prüfen |
 | Neustart Symcon | „Verbindung“ kurz „Wird geprüft“, dann Online, keine Offline-Meldung | danach | ok (29.12.2026) |
 | Darstellung | neue Variablen in der Symcon-App | danach | offen (Build 3) |
-| connect2KNX: Beschreibung | `SKLIMAD_GetKNXDescription` per Skript abfragen, Text zurückschicken | nach dem Update | offen (Build 6) |
+| connect2KNX: Beschreibung | `SKLIMAD_GetKNXDescription` per Skript abfragen, Text zurückschicken | nach dem Update | ok (29.12.2026), „Fenster offen“ noch nicht dabei |
 | connect2KNX: Bus | Klimagerät im Device wählen, Betriebsart 20.105 in beide Richtungen | mit KNX-Anlage, connect2KNX ab Build 217 | offen (Build 4) |
-| Absenkung | an und aus, Fernbedienung dazwischen | nach dem Update | offen (Build 6) |
+| Absenkung | an und aus, Fernbedienung dazwischen | nach dem Update | ok (29.12.2026) |
+| IDs bleiben | Absenkung auf 0 und zurück: „Absenkung“ und „Sollwert am Gerät“ behalten ihre ID | nach dem Update | offen (Build 8) |
 | Fensterkontakt | aus/an, Lüften und zurück, Lüfterstufe und Voreinstellung wieder da | nach dem Update | offen (Build 6) |
 | Fensterkontakt beim Kühlen | herunterregeln, WindFree nach dem Lüften | im Sommer | offen (Build 6) |
 | Abtauen | Zustand „Taut ab“ | bei Frost | offen |

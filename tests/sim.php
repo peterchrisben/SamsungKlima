@@ -167,7 +167,7 @@ check('Überblick Gerät', str_contains($f['elements'][0]['caption'], '● Verbu
 check('Panel Werte', item($f, 'ValuesPanel')['caption'] === 'Werte – 18 von 28 angelegt', item($f, 'ValuesPanel')['caption']);
 check('Zuordnung alles erkannt', item($f, 'MappingPanel')['caption'] === 'Zuordnung – alles erkannt', item($f, 'MappingPanel')['caption']);
 check('Assistent bleibt zu', item($f, 'SetupWizard')['visible'] === false && item($f, 'StartSetup') === null);
-check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 7) vom 29.12.2026'), end($f['actions'])['caption']);
+check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 8) vom 29.12.2026'), end($f['actions'])['caption']);
 IPS_RequestAction($dev, 'Select', 'all');
 $all = json_decode(Stub::$instances[$dev]->__formFields()['Values']['values'], true);
 check('Knopf „Alle“', count($all) === 28 && !in_array(false, array_column($all, 'Show'), true));
@@ -396,8 +396,11 @@ $keep = Stub::$objects[$sensor];
 unset(Stub::$objects[$sensor]);
 check('Gelöschter Fühler: Klimagerät zählt', str_contains(form($dev)['elements'][0]['caption'], 'Raum 23,6 °C') && str_contains(item(form($dev), 'SensorPanel')['caption'], 'kein gültiger Wert'));
 Stub::$objects[$sensor] = $keep;
+$externId = vid($dev, 'RoomExtern');
+$externValue = val($dev, 'RoomExtern');
 setProp($dev, 'RoomSensor', 0);
-check('Fühler abgewählt: Variable und Referenz weg', vid($dev, 'RoomExtern') === 0 && Stub::$instances[$dev]->__references() === [] && !isset(Stub::$instances[$dev]->GetMessageList()[$sensor]));
+check('Übersicht im Gateway: wieder das Klimagerät', $roomOf(IPS_GetName($dev)) === '23,6 °C', $roomOf(IPS_GetName($dev)));
+check('Fühler abgewählt: Variable bleibt mit letztem Wert, Referenz weg', vid($dev, 'RoomExtern') === $externId && val($dev, 'RoomExtern') === $externValue && !str_contains(form($dev)['elements'][0]['caption'], '(Klimagerät') && Stub::$instances[$dev]->__references() === [] && !isset(Stub::$instances[$dev]->GetMessageList()[$sensor]));
 
 // ---------------------------------------------------------------- push messages
 $target = function (string $module, string $name): int {
@@ -655,7 +658,7 @@ $timer = fn(string $name): int => Stub::$instances[$room]->__timers()[$name]['in
 $overview = fn(): string => form($room)['elements'][0]['caption'];
 $targets = fn(): array => [val($room, 'Target'), val($room, 'UnitTarget')];
 
-check('Ab Werk nichts davon angelegt', vid($room, 'Setback') === 0 && vid($room, 'UnitTarget') === 0 && vid($room, 'WindowOpen') === 0);
+check('Ab Werk nichts davon angelegt', vid($room, 'RoomExtern') === 0 && vid($room, 'Setback') === 0 && vid($room, 'UnitTarget') === 0 && vid($room, 'WindowOpen') === 0);
 check('Abschnitte: nicht benutzt', item(form($room), 'WindowPanel')['caption'] === 'Fensterkontakte – nicht benutzt' && item(form($room), 'SetbackPanel')['caption'] === 'Absenkung – nicht benutzt');
 check('Absenkung ohne Gradzahl abgelehnt', str_contains(failure(fn() => IPS_RequestAction($room, 'Setback', true)), 'um wie viel Grad'));
 
@@ -917,8 +920,38 @@ setProp($room, 'WindowValueContacts', json_encode([['VariableID' => $text, 'Open
 check('Text „Gekippt“', val($room, 'WindowOpen') === true && item(form($room), 'WindowPanel')['caption'] === 'Fensterkontakte – 1 Kontakt, offen');
 SetValue($text, 'Geschlossen');
 check('Text „Geschlossen“', val($room, 'WindowOpen') === false);
+$windowId = vid($room, 'WindowOpen');
 setProp($room, 'WindowValueContacts', '[]');
-check('Ohne Kontakte: Variable weg, Referenzen weg', vid($room, 'WindowOpen') === 0 && Stub::$instances[$room]->__references() === []);
+check('Ohne Kontakte: Variable bleibt, Nein, Referenzen weg', vid($room, 'WindowOpen') === $windowId && val($room, 'WindowOpen') === false && Stub::$instances[$room]->__references() === []);
+setProp($room, 'WindowContacts', json_encode([['VariableID' => $door, 'Inverted' => true]]));
+check('Kontakt wieder eingetragen: gleiche ID', vid($room, 'WindowOpen') === $windowId && val($room, 'WindowOpen') === true);
+setProp($room, 'WindowContacts', '[]');
+check('Offen und dann ohne Kontakte: Nein', val($room, 'WindowOpen') === false);
+
+// functions no longer used: their variables stay
+$report('switch/power', 'ON');
+$report('select/betriebsmodus', 'Heat');
+$did();
+$ids = [vid($room, 'Setback'), vid($room, 'UnitTarget')];
+RequestAction(vid($room, 'Setback'), true);
+$did();
+$normal = val($room, 'Target');
+check('Absenkung wirkt', val($room, 'UnitTarget') === $normal - 2.0, $targets());
+setProp($room, 'SetbackDelta', 0);
+$did();
+check('Absenkung 0: gleiche IDs, Aus, nicht schaltbar', $ids[0] > 0 && $ids[1] > 0 && [vid($room, 'Setback'), vid($room, 'UnitTarget')] === $ids && val($room, 'Setback') === false && Stub::$objects[$ids[0]]['action'] === 0);
+check('… Sollwert am Gerät wie Solltemperatur', $targets() === [$normal, $normal], $targets());
+$report('number/solltemperatur', '25.0');
+check('… und folgt ihr', $targets() === [25.0, 25.0], $targets());
+check('… im Formular nicht änderbar', array_column(item(form($room), 'Values')['values'], 'Access', 'Ident')['Setback'] === '–');
+check('… für KNX weiter genannt', array_intersect_key(array_column(json_decode(Stub::$instances[$room]->GetKNXDescription(), true)['variables'], 'role', 'ident'), ['Setback' => 0, 'UnitTarget' => 0, 'WindowOpen' => 0]) == ['Setback' => 'switch', 'UnitTarget' => 'temperature', 'WindowOpen' => 'state']);
+setProp($room, 'SetbackDelta', 2);
+check('Wieder 2: gleiche IDs, schaltbar, aus', [vid($room, 'Setback'), vid($room, 'UnitTarget')] === $ids && Stub::$objects[$ids[0]]['action'] === $room && val($room, 'Setback') === false && $did() === []);
+setProp($room, 'SetbackDelta', 0);
+setProp($room, 'Values', json_encode([['Show' => false, 'Ident' => 'Setback'], ['Show' => false, 'Ident' => 'WindowOpen']]));
+check('Abgewählt: weg, die andere bleibt', vid($room, 'Setback') === 0 && vid($room, 'WindowOpen') === 0 && vid($room, 'UnitTarget') === $ids[1]);
+setProp($room, 'Values', '[]');
+check('Nicht benutzt: nicht neu angelegt', vid($room, 'Setback') === 0 && vid($room, 'WindowOpen') === 0);
 sent($gw);
 
 // ---------------------------------------------------------------- interface for connect2KNX

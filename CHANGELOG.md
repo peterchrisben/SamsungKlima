@@ -2,6 +2,11 @@
 
 ## Version 1.0
 
+### Build 13 (01.01.2027)
+
+#### Geändert
+- Die Beispieldatei für den ESP liegt jetzt unter `docs/samsung-klima.yaml`. Der Ordner `esphome` entfällt, der Module Store lässt ihn nicht zu. Am Modul selbst ändert sich nichts.
+
 ### Build 12 (31.12.2026)
 
 #### Neu

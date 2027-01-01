@@ -2,7 +2,7 @@
 
 Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 am Gerätebus F1/F2. Der ESP läuft mit **ESPHome** und schickt alle Werte per MQTT an Symcon – lokal, ohne Samsung-Cloud und ohne SmartThings-Abo.
 
-**Aktuelle Version:** 1.0 (Build 12)
+**Aktuelle Version:** 1.0 (Build 13)
 
 ## Inhalt
 
@@ -75,7 +75,7 @@ mqtt:
 
 1. Hardware: M5Stack ATOM Lite mit ATOMIC RS485 Base, angeschlossen an F1/F2. Wie das geht, zeigt die [Anleitung der Komponente](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/blob/main/docs_src/wiki/Hardware-Installation.md).
 2. In Symcon eine Instanz **MQTT Server** anlegen (Port 1883), mit Benutzer und Passwort.
-3. Die Beispieldatei [esphome/samsung-klima.yaml](esphome/samsung-klima.yaml) in ESPHome übernehmen. Oben im Block `substitutions` Name, Präfix und die IP-Adresse von Symcon eintragen, WLAN und Passwörter in `secrets.yaml`.
+3. Die Beispieldatei [docs/samsung-klima.yaml](docs/samsung-klima.yaml) in ESPHome übernehmen. Oben im Block `substitutions` Name, Präfix und die IP-Adresse von Symcon eintragen, WLAN und Passwörter in `secrets.yaml`.
 4. Auf den ESP installieren und eine Minute warten. Im Log steht unter „Discovered devices“, welche Adressen am Bus sind. Weichen sie von `20.00.00` (innen) und `10.00.00` (außen) ab, in der Datei ändern und neu installieren.
 
 **Mehrere Innengeräte an einem Außengerät (Multisplit):** Das Modul erkennt je MQTT-Präfix ein Klimagerät. Ein ESP, der mehrere Innengeräte sendet, wird noch nicht unterstützt.

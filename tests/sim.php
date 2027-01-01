@@ -167,7 +167,7 @@ check('Überblick Gerät', str_contains($f['elements'][0]['caption'], '● Verbu
 check('Panel Werte', item($f, 'ValuesPanel')['caption'] === 'Werte – 18 von 28 angelegt', item($f, 'ValuesPanel')['caption']);
 check('Zuordnung alles erkannt', item($f, 'MappingPanel')['caption'] === 'Zuordnung – alles erkannt', item($f, 'MappingPanel')['caption']);
 check('Assistent bleibt zu', item($f, 'SetupWizard')['visible'] === false && item($f, 'StartSetup') === null);
-check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 12) vom 31.12.2026'), end($f['actions'])['caption']);
+check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 13) vom 01.01.2027'), end($f['actions'])['caption']);
 IPS_RequestAction($dev, 'Select', 'all');
 $all = json_decode(Stub::$instances[$dev]->__formFields()['Values']['values'], true);
 check('Knopf „Alle“', count($all) === 28 && !in_array(false, array_column($all, 'Show'), true));
@@ -989,6 +989,10 @@ check('Abgewählt: weg, die andere bleibt', vid($room, 'Setback') === 0 && vid($
 setProp($room, 'Values', '[]');
 check('Nicht benutzt: nicht neu angelegt', vid($room, 'Setback') === 0 && vid($room, 'WindowOpen') === 0);
 sent($gw);
+
+// ---------------------------------------------------------------- folders the Module Store accepts
+$folders = array_map('basename', glob(__DIR__ . '/../*', GLOB_ONLYDIR));
+check('Store: jeder Ordner ist erlaubt oder ein Modul', array_filter($folders, fn(string $folder): bool => !in_array($folder, ['libs', 'docs', 'imgs', 'tests', 'actions'], true) && !is_file(__DIR__ . "/../$folder/module.json")) === [], $folders);
 
 // ---------------------------------------------------------------- interface for connect2KNX
 $knx = fn(): array => json_decode($dev ? Stub::$instances[$dev]->GetKNXDescription() : '', true);

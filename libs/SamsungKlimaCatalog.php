@@ -75,20 +75,21 @@ final class SamsungKlimaCatalog
 
     /**
      * What a variable is, for GetKNXDescription (interface of connect2KNX, version 1). Points in time stored as a
-     * number (LastData, Started) have no role there.
+     * number (LastData, Started) have no role there. The roles of an air conditioner (climate_on, fan_speed, vane,
+     * climate_preset, room_temperature, climate_state, outdoor_temperature, window_open, fault …) may appear only once.
      */
     public const KNX_ROLES = [
-        'Power' => 'switch', 'Mode' => 'climate_mode', 'Target' => 'setpoint', 'Fan' => 'mode', 'Swing' => 'mode', 'Preset' => 'mode',
+        'Power' => 'climate_on', 'Mode' => 'climate_mode', 'Target' => 'setpoint', 'Fan' => 'fan_speed', 'Swing' => 'vane', 'Preset' => 'climate_preset',
         'DryComfort' => 'switch', 'Clean' => 'switch', 'Light' => 'switch', 'OffTimer' => 'duration', 'OffAt' => 'text', 'Setback' => 'switch',
-        'Room' => 'temperature', 'RoomExtern' => 'temperature', 'Humidity' => 'humidity', 'Outside' => 'temperature',
+        'Room' => 'room_temperature', 'RoomExtern' => 'temperature', 'Humidity' => 'humidity', 'Outside' => 'outdoor_temperature',
         'EvaIn' => 'temperature', 'EvaOut' => 'temperature', 'UnitTarget' => 'temperature',
         'PowerNow' => 'power', 'Energy' => 'energy', 'Current' => 'current', 'Voltage' => 'voltage',
         'PowerExtern' => 'power', 'EnergyExtern' => 'energy',
-        'Online' => 'status', 'State' => 'status', 'Stale' => 'state', 'WindowOpen' => 'state', 'ErrorCode' => 'number', 'Signal' => 'number',
+        'Online' => 'status', 'State' => 'climate_state', 'Stale' => 'state', 'WindowOpen' => 'window_open', 'ErrorCode' => 'fault', 'Signal' => 'number',
         'OutdoorMode' => 'text', 'OutdoorHeat' => 'text', 'Version' => 'text', 'Address' => 'text'
     ];
     /** Roles that come with the meaning of the numbers. */
-    public const KNX_ROLES_WITH_VALUES = ['mode', 'status', 'climate_mode'];
+    public const KNX_ROLES_WITH_VALUES = ['status', 'climate_mode', 'fan_speed', 'vane', 'climate_preset', 'climate_state'];
     /** Our modes in the words of the interface. */
     public const KNX_MODES = [0 => 'auto', 1 => 'cool', 2 => 'dry', 3 => 'fan', 4 => 'heat'];
     /** Units the display does not show. */

@@ -2,6 +2,14 @@
 
 ## Version 1.0
 
+### Build 12 (31.12.2026)
+
+#### Neu
+- connect2KNX ab Build 258: Das Klimagerät erscheint dort im Bereich „Schnell einrichten“.
+
+#### Geändert
+- Schnittstelle für connect2KNX: Neun Variablen haben jetzt eine eigene Rolle für Klimaanlagen: Ein/Aus, Lüfterstufe, Lamellen, Voreinstellung, Raumtemperatur, Außentemperatur, Betriebszustand, Fenster offen und Fehlercode. An den Variablen selbst ändert sich nichts.
+
 ### Build 11 (29.12.2026)
 
 #### Behoben

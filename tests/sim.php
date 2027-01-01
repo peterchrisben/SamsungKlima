@@ -167,7 +167,7 @@ check('Überblick Gerät', str_contains($f['elements'][0]['caption'], '● Verbu
 check('Panel Werte', item($f, 'ValuesPanel')['caption'] === 'Werte – 18 von 28 angelegt', item($f, 'ValuesPanel')['caption']);
 check('Zuordnung alles erkannt', item($f, 'MappingPanel')['caption'] === 'Zuordnung – alles erkannt', item($f, 'MappingPanel')['caption']);
 check('Assistent bleibt zu', item($f, 'SetupWizard')['visible'] === false && item($f, 'StartSetup') === null);
-check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 11) vom 29.12.2026'), end($f['actions'])['caption']);
+check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 12) vom 31.12.2026'), end($f['actions'])['caption']);
 IPS_RequestAction($dev, 'Select', 'all');
 $all = json_decode(Stub::$instances[$dev]->__formFields()['Values']['values'], true);
 check('Knopf „Alle“', count($all) === 28 && !in_array(false, array_column($all, 'Show'), true));
@@ -980,7 +980,7 @@ check('… Sollwert am Gerät wie Solltemperatur', $targets() === [$normal, $nor
 $report('number/solltemperatur', '25.0');
 check('… und folgt ihr', $targets() === [25.0, 25.0], $targets());
 check('… im Formular nicht änderbar', array_column(item(form($room), 'Values')['values'], 'Access', 'Ident')['Setback'] === '–');
-check('… für KNX weiter genannt', array_intersect_key(array_column(json_decode(Stub::$instances[$room]->GetKNXDescription(), true)['variables'], 'role', 'ident'), ['Setback' => 0, 'UnitTarget' => 0, 'WindowOpen' => 0]) == ['Setback' => 'switch', 'UnitTarget' => 'temperature', 'WindowOpen' => 'state']);
+check('… für KNX weiter genannt', array_intersect_key(array_column(json_decode(Stub::$instances[$room]->GetKNXDescription(), true)['variables'], 'role', 'ident'), ['Setback' => 0, 'UnitTarget' => 0, 'WindowOpen' => 0]) == ['Setback' => 'switch', 'UnitTarget' => 'temperature', 'WindowOpen' => 'window_open']);
 setProp($room, 'SetbackDelta', 2);
 check('Wieder 2: gleiche IDs, schaltbar, aus', [vid($room, 'Setback'), vid($room, 'UnitTarget')] === $ids && Stub::$objects[$ids[0]]['action'] === $room && val($room, 'Setback') === false && $did() === []);
 setProp($room, 'SetbackDelta', 0);
@@ -1001,15 +1001,22 @@ setProp($dev, 'WindowContacts', json_encode([['VariableID' => $door, 'Inverted' 
 $description = $knx();
 check('KNX: Aufbau', $description['version'] === 1 && $description['device'] === 'Klimaanlage');
 check('KNX: jede Variable hat eine Rolle, außer den zwei Zeitpunkten', array_diff(array_keys(SamsungKlimaCatalog::VALUES), array_keys($roles())) === array_intersect(array_keys(SamsungKlimaCatalog::VALUES), ['LastData', 'Started']), array_diff(array_keys(SamsungKlimaCatalog::VALUES), array_keys($roles())));
-$allowed = ['switch', 'setpoint', 'mode', 'climate_mode', 'temperature', 'humidity', 'power', 'energy', 'current', 'voltage', 'number', 'state', 'status', 'text', 'duration'];
+$climate = ['climate_on', 'climate_mode', 'setpoint', 'fan_speed', 'vane', 'climate_preset', 'room_temperature', 'climate_state', 'outdoor_temperature', 'window_open', 'fault'];
+$allowed = [...$climate, 'switch', 'temperature', 'humidity', 'power', 'energy', 'current', 'voltage', 'number', 'state', 'status', 'text', 'duration'];
 check('KNX: nur Rollen der Schnittstelle', array_diff($roles(), $allowed) === []);
-$types = ['switch' => 0, 'state' => 0, 'text' => 3, 'status' => 1, 'mode' => 1, 'climate_mode' => 1];
+$count = array_count_values($roles());
+check('KNX: jede Klima-Rolle genau einmal', array_filter($climate, fn(string $role): bool => ($count[$role] ?? 0) !== 1) === [], $count);
+check('KNX: Klima-Rollen an den richtigen Variablen', array_intersect($roles(), $climate) == ['Power' => 'climate_on', 'Mode' => 'climate_mode', 'Target' => 'setpoint', 'Fan' => 'fan_speed',
+    'Swing' => 'vane', 'Preset' => 'climate_preset', 'Room' => 'room_temperature', 'State' => 'climate_state', 'Outside' => 'outdoor_temperature', 'WindowOpen' => 'window_open', 'ErrorCode' => 'fault'], $roles());
+check('KNX: jede Auswahl nennt ihre Werte', array_filter(['Mode', 'Fan', 'Swing', 'Preset', 'State', 'Online'], fn(string $ident): bool => ($knxRow($ident)['values'] ?? []) === []) === []);
+check('KNX: Werte der Lamellen und des Betriebszustands', $knxRow('Swing')['values'] === ['Aus', 'Vertikal', 'Horizontal', 'Beide'] && $knxRow('State')['values'][4] === 'Heizt' && $knxRow('State')['values'][8] === 'Taut ab', [$knxRow('Swing'), $knxRow('State')]);
+$types = ['switch' => 0, 'state' => 0, 'climate_on' => 0, 'window_open' => 0, 'text' => 3, 'status' => 1, 'climate_mode' => 1, 'fan_speed' => 1, 'vane' => 1, 'climate_preset' => 1, 'climate_state' => 1, 'fault' => 1];
 check('KNX: Rolle passt zum Variablentyp', array_filter($roles(), fn(string $role, string $ident): bool => isset($types[$role]) && Stub::$objects[vid($dev, $ident)]['vtype'] !== $types[$role], ARRAY_FILTER_USE_BOTH) === []);
 check('KNX: Betriebsart', $knxRow('Mode') === ['ident' => 'Mode', 'role' => 'climate_mode', 'values' => ['Auto', 'Kühlen', 'Entfeuchten', 'Lüften', 'Heizen'], 'modes' => ['auto', 'cool', 'dry', 'fan', 'heat']], $knxRow('Mode'));
 check('KNX: Zahlen als Objekt, nicht als Liste', str_contains(Stub::$instances[$dev]->GetKNXDescription(), '"modes":{"0":"auto","1":"cool"') && str_contains(Stub::$instances[$dev]->GetKNXDescription(), '"values":{"0":"Offline","1":"Online","2":"Wird geprüft"}'));
 check('KNX: Abschalttimer als Zeit in Minuten', $knxRow('OffTimer') === ['ident' => 'OffTimer', 'role' => 'duration', 'unit' => 'min'], $knxRow('OffTimer'));
 check('KNX: kein KNX-Datentyp, keine Ersatzzahlen', array_column($knx()['variables'], 'bus') === [] && array_column($knx()['variables'], 'dpt') === []);
-check('KNX: Fenster, Absenkung, Sollwert am Gerät', array_intersect_key($roles(), ['Setback' => 0, 'UnitTarget' => 0, 'WindowOpen' => 0]) == ['Setback' => 'switch', 'UnitTarget' => 'temperature', 'WindowOpen' => 'state']);
+check('KNX: Fenster, Absenkung, Sollwert am Gerät', array_intersect_key($roles(), ['Setback' => 0, 'UnitTarget' => 0, 'WindowOpen' => 0]) == ['Setback' => 'switch', 'UnitTarget' => 'temperature', 'WindowOpen' => 'window_open']);
 foreach ($knx()['variables'] as $row) {
     $odd = array_filter(array_keys($row['values'] ?? []), fn(int $number): bool => $number < 0 || $number > 255);
     if ($odd !== []) {
@@ -1043,7 +1050,7 @@ Stub::$instances[$dev]->GetKNXDescription();
 ob_start();
 eval('foreach (IPS_GetInstanceListByModuleID("' . SamsungKlimaGUID::DEVICE . '") as $id) { echo IPS_GetName($id) . PHP_EOL . SKLIMAD_GetKNXDescription($id) . PHP_EOL . PHP_EOL; }');
 $script = ob_get_clean();
-check('KNX: Abfrage per Skript', str_contains($script, '{"version":1,"device":"Klimaanlage","variables":[{"ident":"Power","role":"switch"}'), $script);
+check('KNX: Abfrage per Skript', str_contains($script, '{"version":1,"device":"Klimaanlage","variables":[{"ident":"Power","role":"climate_on"}'), $script);
 check('KNX: beschreibt nur', Stub::$objects === $objects && sent($gw) === []);
 $empty = Stub::CreateInstance('SamsungKlimaDevice');
 check('KNX: leer ohne Variablen', Stub::$instances[$empty]->GetKNXDescription() === '');

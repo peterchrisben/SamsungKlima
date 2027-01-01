@@ -17,12 +17,14 @@ require_once __DIR__ . '/../libs/SamsungKlimaCatalog.php';
 require_once __DIR__ . '/../libs/SamsungKlimaReferences.php';
 require_once __DIR__ . '/../libs/SamsungKlimaPush.php';
 require_once __DIR__ . '/../libs/SamsungKlimaComfort.php';
+require_once __DIR__ . '/../libs/SamsungKlimaTile.php';
 
 class SamsungKlimaDevice extends IPSModule
 {
     use SamsungKlimaReferences;
     use SamsungKlimaPush;
     use SamsungKlimaComfort;
+    use SamsungKlimaTile;
 
     private const STATUS_NO_GATEWAY = 201;
     private const STATUS_OFFLINE = 202;
@@ -75,6 +77,7 @@ class SamsungKlimaDevice extends IPSModule
         $this->RegisterPropertyInteger('EnergyUnit', 0);      // unit of the counter: 0 = kWh, 1 = Wh
         $this->RegisterPushProperties();
         $this->RegisterComfort();
+        $this->RegisterTile();
 
         $this->RegisterAttributeInteger('LastError', 0);      // error code already reported, 0 = none
         $this->RegisterAttributeString('Signatures', '{}');   // ident => md5 of type and display, to update only on change
@@ -121,7 +124,9 @@ class SamsungKlimaDevice extends IPSModule
             $this->WriteAttributeBoolean('SetbackOn', false);
         }
         $this->ArmOffTimer();
+        $this->SetBuffer('TileArchive', '');
         $this->Activate();
+        $this->TileChanged();
     }
 
     public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
@@ -145,6 +150,7 @@ class SamsungKlimaDevice extends IPSModule
                 if (in_array($SenderID, array_column($this->Contacts(), 'id'), true)) {
                     $this->EvaluateWindows();
                 }
+                $this->TileChanged();
                 break;
             case IM_CHANGESTATUS:
                 if ($SenderID === (int) $this->GetBuffer('Gateway')) {
@@ -167,6 +173,7 @@ class SamsungKlimaDevice extends IPSModule
         } else {
             $this->Activate();
         }
+        $this->TileChanged();
         return '';
     }
 
@@ -176,6 +183,7 @@ class SamsungKlimaDevice extends IPSModule
             case 'Check':
                 $this->Check();
                 $this->CheckComfort();
+                $this->TileChanged();
                 return;
             case 'Verify':
                 $this->VerifyPending();
@@ -199,7 +207,11 @@ class SamsungKlimaDevice extends IPSModule
                 $this->UpdateFormField('SetupWizard', 'visible', true);
                 return;
         }
+        if ($this->HandleTileAction((string) $Ident, $Value)) {
+            return;
+        }
         if ($this->HandleComfortAction((string) $Ident, $Value)) {
+            $this->TileChanged();
             return;
         }
         if ($this->HandlePushAction((string) $Ident, is_string($Value) ? $Value : '')) {
@@ -209,6 +221,13 @@ class SamsungKlimaDevice extends IPSModule
             throw new Exception('Invalid ident: ' . $Ident);
         }
         $this->Control((string) $Ident, $Value);
+        $this->TileChanged();
+    }
+
+    /** Page of the tile (HTML-SDK), asked for once per open tile. */
+    public function GetVisualizationTile()
+    {
+        return $this->TileHtml();
     }
 
     public function GetConfigurationForm()
@@ -1058,29 +1077,54 @@ class SamsungKlimaDevice extends IPSModule
 
     // ------------------------------------------------------------ archive (evaluations only ever come from there)
 
-    /** "ok", "off" = not archived, "type" = archived, but not as counter, "missing" = variable not created. */
     /** Counter needed for the consumption per day: the own meter if there is one. */
     private function ArchiveIdent(): string
     {
         return $this->OwnVariable('EnergySource') > 0 ? 'EnergyExtern' : 'Energy';
     }
 
-    private function ArchiveState(): string
+    /** Variables the evaluations need; the curve only belongs to the extended tile. */
+    private function ArchiveIdents(): array
     {
-        $id = @$this->GetIDForIdent($this->ArchiveIdent());
+        $energy = $this->ArchiveIdent();
+        $idents = $energy === 'Energy' && $this->Source('Energy') === null ? [] : [$energy];
+        if ($this->ReadPropertyInteger('TileDesign') === SamsungKlimaCatalog::TILE_EXTENDED) {
+            array_push($idents, $this->TileRoomIdent(), 'Target');
+        }
+        return $idents;
+    }
+
+    private function IsCounter(string $ident): bool
+    {
+        return $ident === $this->ArchiveIdent();
+    }
+
+    /** "ok", "off" = not archived, "type" = archived, but not as counter, "missing" = variable not created. */
+    private function ArchiveState(string $ident = ''): string
+    {
+        $ident = $ident === '' ? $this->ArchiveIdent() : $ident;
+        $id = @$this->GetIDForIdent($ident);
         if ($id === false) {
             return 'missing';
         }
-        if (!$this->IsArchived($this->ArchiveIdent())) {
+        if (!$this->IsArchived($ident)) {
             return 'off';
         }
-        return AC_GetAggregationType($this->ArchiveID(), $id) === self::COUNTER ? 'ok' : 'type';
+        return !$this->IsCounter($ident) || AC_GetAggregationType($this->ArchiveID(), $id) === self::COUNTER ? 'ok' : 'type';
     }
 
-    private function EnergyName(): string
+    private function ValueName(string $ident): string
     {
-        $id = @$this->GetIDForIdent($this->ArchiveIdent());
-        return $id !== false ? IPS_GetName($id) : $this->Translate(SamsungKlimaCatalog::VALUES[$this->ArchiveIdent()][1]);
+        $id = @$this->GetIDForIdent($ident);
+        return $id !== false ? IPS_GetName($id) : $this->Translate(SamsungKlimaCatalog::VALUES[$ident][1]);
+    }
+
+    /** Variables the button would archive. */
+    private function ArchiveOff(): array
+    {
+        return array_values(array_filter($this->ArchiveIdents(), function (string $ident): bool {
+            return $this->ArchiveState($ident) === 'off';
+        }));
     }
 
     /** "1012 W  ·  418,207 kWh" for the caption of the section. */
@@ -1098,36 +1142,61 @@ class SamsungKlimaDevice extends IPSModule
 
     private function ArchiveCaption(): string
     {
-        return $this->ArchiveState() === 'ok' ? $this->Translate('Archive – complete') : $this->Translate('Archive – 1 variable missing');
+        $missing = count(array_filter($this->ArchiveIdents(), function (string $ident): bool {
+            return $this->ArchiveState($ident) !== 'ok';
+        }));
+        if ($missing === 0) {
+            return $this->Translate('Archive – complete');
+        }
+        return $missing === 1 ? $this->Translate('Archive – 1 variable missing') : sprintf($this->Translate('Archive – %d variables missing'), $missing);
     }
 
-    private function ArchiveLine(): string
+    private function ArchiveLine(string $ident): string
     {
+        $isCounter = $this->IsCounter($ident);
         $texts = [
-            'ok'      => $this->Translate('archived as counter'),
-            'off'     => $this->Translate('not archived (needed for the consumption per day)'),
+            'ok'      => $isCounter ? $this->Translate('archived as counter') : $this->Translate('archived'),
+            'off'     => $isCounter ? $this->Translate('not archived (needed for the consumption per day)') : $this->Translate('not archived (needed for the curve)'),
             'type'    => $this->Translate('archived as "Standard" – please change to "Counter" in the archive'),
             'missing' => $this->Translate('not created – tick it under "Values" first')
         ];
-        $state = $this->ArchiveState();
-        return ($state === 'ok' ? '✓ ' : '✗ ') . $this->EnergyName() . ' – ' . $texts[$state];
+        $state = $this->ArchiveState($ident);
+        return ($state === 'ok' ? '✓ ' : '✗ ') . $this->ValueName($ident) . ' – ' . $texts[$state];
+    }
+
+    /** One line per variable, in one label. */
+    private function ArchiveLines(): string
+    {
+        return implode("\n", array_map([$this, 'ArchiveLine'], $this->ArchiveIdents()));
+    }
+
+    private function ArchiveQuestion(): string
+    {
+        $names = array_map(function (string $ident): string {
+            return $this->IsCounter($ident) ? sprintf($this->Translate('"%s" (type "Counter")'), $this->ValueName($ident)) : sprintf($this->Translate('"%s"'), $this->ValueName($ident));
+        }, $this->ArchiveOff());
+        return sprintf($this->Translate('Switch on archiving for %s?'), implode(', ', $names));
     }
 
     /** Button in the form, only after the user has confirmed the question. */
     private function ArchiveNeeded(): void
     {
-        if ($this->ArchiveState() === 'off' && $this->ArchiveID() > 0) {
-            $archive = $this->ArchiveID();
-            $id = $this->GetIDForIdent($this->ArchiveIdent());
+        $archive = $this->ArchiveID();
+        $idents = $archive > 0 ? $this->ArchiveOff() : [];
+        foreach ($idents as $ident) {
+            $id = $this->GetIDForIdent($ident);
             AC_SetLoggingStatus($archive, $id, true); // first: Symcon only accepts the type for an archived variable
-            AC_SetAggregationType($archive, $id, self::COUNTER);
-            if (IPS_HasChanges($archive)) {
-                IPS_ApplyChanges($archive); // the archive, confirmed by the user – never the own settings
+            if ($this->IsCounter($ident)) {
+                AC_SetAggregationType($archive, $id, self::COUNTER);
             }
         }
+        if ($idents !== [] && IPS_HasChanges($archive)) {
+            IPS_ApplyChanges($archive); // the archive, confirmed by the user – never the own settings
+        }
+        $this->TileChanged();
         $this->UpdateFormField('ArchivePanel', 'caption', $this->ArchiveCaption());
-        $this->UpdateFormField('ArchiveLine', 'caption', $this->ArchiveLine());
-        $this->UpdateFormField('ArchiveButton', 'visible', $this->ArchiveState() === 'off');
+        $this->UpdateFormField('ArchiveLine', 'caption', $this->ArchiveLines());
+        $this->UpdateFormField('ArchiveButton', 'visible', $this->ArchiveOff() !== []);
     }
 
     // ------------------------------------------------------------ switch-off timer
@@ -1154,6 +1223,7 @@ class SamsungKlimaDevice extends IPSModule
         $this->ArmOffTimer();
         $this->StoreValue('OffTimer');
         $this->StoreValue('OffAt');
+        $this->TileChanged();
     }
 
     private function ArmOffTimer(): void
@@ -1320,7 +1390,9 @@ class SamsungKlimaDevice extends IPSModule
             $name = $id !== false ? IPS_GetName($id) : $this->Translate(SamsungKlimaCatalog::VALUES[$ident][1]);
             $wanted = $this->FormatValue($ident, $entry['expected']);
             $reported = $this->FormatValue($ident, $this->Convert($ident, $this->Raw($ident)));
-            $this->LogMessage(sprintf($this->Translate('The air conditioner did not take over "%s": sent %s, reported %s.'), $name, $wanted, $reported), KL_WARNING);
+            $text = sprintf($this->Translate('The air conditioner did not take over "%s": sent %s, reported %s.'), $name, $wanted, $reported);
+            $this->LogMessage($text, KL_WARNING);
+            $this->TileNote($text);
             $this->PushIfEnabled('Command', $this->PushFill(['{Wert}' => $name, '{Gesendet}' => $wanted, '{Gemeldet}' => $reported]));
         }
         $this->SavePending($pending);
@@ -1616,17 +1688,26 @@ class SamsungKlimaDevice extends IPSModule
                     }
                     break;
                 case 'ArchivePanel':
-                    if (!$hasTopic || ($this->Source('Energy') === null && $this->ArchiveIdent() === 'Energy')) {
+                    if (!$hasTopic || $this->ArchiveIdents() === []) {
                         continue 2;
                     }
                     $item['caption'] = $this->ArchiveCaption();
                     break;
                 case 'ArchiveLine':
-                    $item['caption'] = $this->ArchiveLine();
+                    $item['caption'] = $this->ArchiveLines();
                     break;
                 case 'ArchiveButton':
-                    $item['visible'] = $this->ArchiveState() === 'off';
-                    $item['confirm'] = sprintf($this->Translate('Switch on archiving for "%s" (type "Counter")?'), $this->EnergyName());
+                    $item['visible'] = $this->ArchiveOff() !== [];
+                    $item['confirm'] = $this->ArchiveQuestion();
+                    break;
+                case 'TilePanel':
+                    if (!$hasTopic) {
+                        continue 2;
+                    }
+                    $item['caption'] = $this->TileCaption($this->ReadPropertyInteger('TileDesign'));
+                    break;
+                case 'TileHint':
+                    $item['caption'] = $this->TileHint($this->ReadPropertyInteger('TileDesign'));
                     break;
                 case 'PushPanel':
                     if (!$hasTopic) {

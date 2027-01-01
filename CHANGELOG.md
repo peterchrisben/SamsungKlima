@@ -2,6 +2,15 @@
 
 ## Version 1.0
 
+### Build 14 (01.01.2027)
+
+#### Neu
+- Kachel für die Visualisierung, zum Anzeigen und Bedienen, in drei Designs: Standard, Kompakt und Erweitert. Auswahl im Klimagerät unter „Kachel“.
+- Design „Erweitert“ mit Raumtemperatur der letzten 24 Stunden und Energie der letzten 7 Tage, beides aus dem Archiv von Symcon.
+
+#### Geändert
+- Abschnitt „Archiv“ nennt alle Variablen, die das gewählte Design braucht. Der Knopf archiviert sie zusammen nach einer Rückfrage.
+
 ### Build 13 (01.01.2027)
 
 #### Geändert

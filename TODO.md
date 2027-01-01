@@ -19,6 +19,9 @@
 | Externe Energiemessung | Leistung und Zählerstand eines Shelly auswählen, Werte vergleichen, Archiv-Knopf | nach dem Update | Leistung ok (31.12.2026), Zählerstand offen |
 | Fensterkontakt | aus/an, Lüften und zurück, Lüfterstufe und Voreinstellung wieder da | nach dem Update | ok beim Heizen (31.12.2026) |
 | Fensterkontakt beim Kühlen | herunterregeln, WindFree nach dem Lüften | im Sommer | offen (Build 6) |
+| Kachel: Anzeige | alle drei Designs am Handy und am PC, hell und dunkel, Überschrift verdeckt nichts | nach dem Update | offen (Build 14) |
+| Kachel: Bedienung | jede Taste, Solltemperatur mehrmals schnell tippen, Hinweis bei Fehler | nach dem Update | offen (Build 14) |
+| Kachel: Archiv | Verlauf und Energie im Design „Erweitert“, Werte mit Symcon vergleichen | nach einem Tag | offen (Build 14) |
 | Abtauen | Zustand „Taut ab“ | bei Frost | offen |
 | Fehlercode | Warnung und Push, wenn das Außengerät einen Code meldet | bei Gelegenheit | offen |
 | Display | sobald ESPHome „display_light“ hat | später | offen |
@@ -26,6 +29,7 @@
 
 # Nächste Builds
 
-- Kachel (Tagesverbrauch nur aus dem Archiv von Symcon)
+- Kachel am Gateway mit allen Klimageräten
+- Benachrichtigungen auf den gemeinsamen Aufbau umstellen
 - Multisplit: mehrere Innengeräte an einem ESP
 - Später: weitere Verbindungswege

@@ -167,7 +167,7 @@ check('Überblick Gerät', str_contains($f['elements'][0]['caption'], '● Verbu
 check('Panel Werte', item($f, 'ValuesPanel')['caption'] === 'Werte – 18 von 28 angelegt', item($f, 'ValuesPanel')['caption']);
 check('Zuordnung alles erkannt', item($f, 'MappingPanel')['caption'] === 'Zuordnung – alles erkannt', item($f, 'MappingPanel')['caption']);
 check('Assistent bleibt zu', item($f, 'SetupWizard')['visible'] === false && item($f, 'StartSetup') === null);
-check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 13) vom 01.01.2027'), end($f['actions'])['caption']);
+check('Versionszeile am Ende', str_starts_with(end($f['actions'])['caption'], 'Samsung Klima 1.0 (Build 14) vom 01.01.2027'), end($f['actions'])['caption']);
 IPS_RequestAction($dev, 'Select', 'all');
 $all = json_decode(Stub::$instances[$dev]->__formFields()['Values']['values'], true);
 check('Knopf „Alle“', count($all) === 28 && !in_array(false, array_column($all, 'Show'), true));
@@ -610,7 +610,7 @@ sent($gw);
 $archiveId = $target(SamsungKlimaGUID::ARCHIVE, 'Archive');
 (function () { $this->archive = null; })->bindTo(Stub::$instances[$dev], SamsungKlimaDevice::class)();
 $button = item(form($dev), 'ArchiveButton');
-check('Archiv fehlt: Knopf mit Rückfrage', item(form($dev), 'ArchivePanel')['caption'] === 'Archiv – 1 Variable fehlt' && $button['visible'] === true && $button['confirm'] === 'Archivierung für „Energieverbrauch“ einschalten (Typ „Zähler“)?', $button);
+check('Archiv fehlt: Knopf mit Rückfrage', item(form($dev), 'ArchivePanel')['caption'] === 'Archiv – 1 Variable fehlt' && $button['visible'] === true && $button['confirm'] === 'Archivierung für „Energieverbrauch“ (Typ „Zähler“) einschalten?', $button);
 check('Öffnen allein schaltet nichts ein', !(Stub::$archived[vid($dev, 'Energy')] ?? false));
 IPS_RequestAction($dev, 'Archive', '');
 check('Nach Ja: als Zähler archiviert, Formular sofort richtig', Stub::$archived[vid($dev, 'Energy')] === true && Stub::$aggregation[vid($dev, 'Energy')] === 1 && $field($dev, 'ArchivePanel') === 'Archiv – vollständig' && Stub::$instances[$dev]->__formFields()['ArchiveButton']['visible'] === false && str_contains($field($dev, 'ArchiveLine'), '✓ Energieverbrauch – als Zähler archiviert'));
@@ -1096,6 +1096,126 @@ foreach (Stub::$objects as $id => $object) {
     }
 }
 check('Auswahllisten aufsteigend (WebFront zeigt sonst den falschen Eintrag)', $unsorted === [], $unsorted);
+// ---------------------------------------------------------------- tile
+$tq = 'samsung/klima/eg/kachel';
+burst($gw, $tq, ['status' => 'online', 'switch/power/state' => 'ON', 'select/betriebsmodus/state' => 'Heat', 'number/solltemperatur/state' => '24.000', 'climate/klimaanlage/preset/state' => 'Eco',
+    'climate/klimaanlage/fan_mode/state' => 'auto', 'climate/klimaanlage/swing_mode/state' => 'vertical', 'sensor/raumtemperatur/state' => '23.2', 'sensor/luftfeuchtigkeit/state' => '38',
+    'sensor/au__entemperatur/state' => '7.4', 'sensor/momentanleistung/state' => '420', 'sensor/energieverbrauch/state' => '23.5', 'sensor/au__enger__t_betriebsmodus/state' => 'OP_NORMAL',
+    'sensor/au__enger__t_heiz-k__hlstatus/state' => 'Heat', 'sensor/fehlercode_au__enger__t/state' => '0', 'sensor/wlan_rssi/state' => '-61', 'sensor/uptime/state' => '5000']);
+$tile = Stub::CreateInstance('SamsungKlimaDevice', ['Topic' => $tq], 0, $gw);
+IPS_SetName($tile, 'Klima Kachel');
+(function () { $this->archive = null; })->bindTo(Stub::$instances[$tile], SamsungKlimaDevice::class)();
+$page = fn(): string => Stub::$instances[$tile]->GetVisualizationTile();
+$tileData = function () use ($tile): array {
+    $html = Stub::$instances[$tile]->GetVisualizationTile();
+    return preg_match('/<script>handleMessage\((".*")\);<\/script><\/body>/s', $html, $m) ? json_decode(json_decode($m[1]), true) : [];
+};
+$messages = function () use ($tile): array { $all = Stub::$visu[$tile] ?? []; Stub::$visu[$tile] = []; return array_map(fn(string $m): array => json_decode($m, true), $all); };
+$command = fn(string $ident, $value) => IPS_RequestAction($tile, 'TileCommand', json_encode(['i' => $ident, 'v' => $value]));
+$d = $tileData();
+check('Kachel: Werte', [$d['design'], $d['ready'], $d['online'], $d['kind'], $d['state'], $d['running'], $d['room'], $d['outside'], $d['humidity'], $d['watt'], $d['target'], $d['signal'], $d['error']]
+    == [0, true, 1, 'heat', 'Heizt', true, '23,2 °C', '7,4 °C', '38 %', '420 W', 24, '-61 dBm', ''], $d);
+check('Kachel: gesperrt ohne Freigabe', $d['locked'] === true && $d['setback'] === null);
+check('Kachel: Auswahl nur, was zur Betriebsart passt', array_column($d['choices']['Preset'][2], 1) === ['Keine', 'Sleep', 'Leise', 'Schnell', 'Eco'] && $d['choices']['Preset'][1] === 7 && $d['choices']['Mode'][1] === 4 && count($d['choices']['Fan'][2]) === 4, $d['choices']);
+check('Kachel: ohne Archiv keine Auswertung', $d['today'] === null && $d['days'] === null && $d['curve'] === null);
+sent($gw); $messages();
+$command('Power', false);
+$m = $messages();
+check('Kachel: gesperrt → Hinweis statt Fehler, nichts gesendet', sent($gw) === [] && str_contains(end($m)['note']['text'] ?? '', 'nicht freigegeben'), $m);
+setProp($tile, 'AllowControl', true);
+Stub::FireTimer($tile, 'Tile'); $messages();
+$command('Mode', 1);
+$out = sent($gw); $m = $messages();
+check('Kachel: Betriebsart', count($out) === 1 && $out[0]['Topic'] === "$tq/select/betriebsmodus/command" && $out[0]['Payload'] === 'Cool' && end($m)['wait'] == ['Mode' => 1] && end($m)['choices']['Mode'][1] === 4, $m);
+receive($gw, "$tq/select/betriebsmodus/state", 'Cool');
+receive($gw, "$tq/sensor/au__enger__t_heiz-k__hlstatus/state", 'Cool');
+check('Kachel: gesammelt, erst der Timer sendet', $messages() === []);
+Stub::FireTimer($tile, 'Tile');
+$m = $messages();
+check('Kachel: Rückmeldung, WindFree jetzt dabei', count($m) === 1 && $m[0]['wait'] === [] && $m[0]['kind'] === 'cool' && $m[0]['state'] === 'Kühlt' && in_array('WindFree', array_column($m[0]['choices']['Preset'][2], 1), true), $m);
+IPS_RequestAction($tile, 'Tile', '');
+check('Kachel: ohne Änderung keine Nachricht', $messages() === []);
+buffer($tile, 'TileSent', explode(' ', buffer($tile, 'TileSent'))[0] . ' ' . (time() - 31));
+IPS_RequestAction($tile, 'Tile', '');
+check('Kachel: Zeit der letzten Daten alle 30 Sekunden', count($messages()) === 1);
+foreach (['Target' => 22, 'Fan' => 3, 'Swing' => 0, 'Preset' => 9, 'Power' => false] as $ident => $value) {
+    $command($ident, $value);
+}
+check('Kachel: alle Befehle', array_column(sent($gw), 'Payload') === ['22', 'high', 'off', 'WindFree', 'OFF']);
+$command('Topic', 'x'); $command('Energy', 5); IPS_RequestAction($tile, 'TileCommand', 'kein JSON'); IPS_RequestAction($tile, 'TileCommand', '{"i":"Power","v":[1]}');
+check('Kachel: anderes wird übergangen', sent($gw) === []);
+$messages();
+$command('Target', 40);
+$m = $messages();
+check('Kachel: Grenzen gelten, Hinweis im Klartext', sent($gw) === [] && str_contains(end($m)['note']['text'], 'zwischen 16 und 30'));
+$command('OffTimer', 60);
+$m = $messages();
+check('Kachel: Abschalttimer', end($m)['offAt'] === date('H:i', time() + 3600) && end($m)['choices']['OffTimer'][1] === 60, end($m)['offAt']);
+$command('OffTimer', 0);
+setProp($tile, 'SetbackDelta', 2);
+sent($gw); $command('Setback', true);
+$d = $tileData();
+check('Kachel: Absenkung', $d['setback'] === true && str_contains($d['targetText'], ','), $d['targetText']);
+$command('Setback', false); setProp($tile, 'SetbackDelta', 0);
+$pending = json_decode(buffer($tile, 'Pending'), true);
+buffer($tile, 'Pending', json_encode(['Fan' => ['expected' => 3, 'time' => time() - 30]]));
+Stub::FireTimer($tile, 'Verify');
+check('Kachel: nicht übernommen', str_contains($tileData()['note']['text'] ?? '', '„Lüfterstufe“ nicht übernommen'), $tileData()['note']);
+receive($gw, "$tq/sensor/fehlercode_au__enger__t/state", '101');
+check('Kachel: Fehlercode', $tileData()['error'] === 'Fehlercode 101');
+receive($gw, "$tq/sensor/fehlercode_au__enger__t/state", '0');
+$sensor = Stub_CreateVariable(2, 21.7, 'Eigener Fühler');
+setProp($tile, 'RoomSensor', $sensor);
+check('Kachel: eigener Fühler geht vor', $tileData()['room'] === '21,7 °C');
+setProp($tile, 'RoomSensor', 0);
+
+// archive: consumption and curve
+$panel = fn(string $name) => item(form($tile), $name);
+check('Kachel: Abschnitt im Formular', $panel('TilePanel')['caption'] === 'Kachel – Standard' && str_starts_with($panel('TileHint')['caption'], 'Anlagenbild') && $panel('ArchivePanel')['caption'] === 'Archiv – 1 Variable fehlt');
+IPS_RequestAction($tile, 'TileHint', 2);
+check('Kachel: Text wechselt mit der Auswahl', $field($tile, 'TilePanel') === 'Kachel – Erweitert' && str_starts_with($field($tile, 'TileHint'), 'Wie Kompakt'));
+setProp($tile, 'TileDesign', 2);
+check('Archiv: Erweitert braucht drei Variablen', $panel('ArchivePanel')['caption'] === 'Archiv – 3 Variablen fehlen' && substr_count($panel('ArchiveLine')['caption'], '✗') === 3
+    && $panel('ArchiveButton')['confirm'] === 'Archivierung für „Energieverbrauch“ (Typ „Zähler“), „Raumtemperatur“, „Solltemperatur“ einschalten?', $panel('ArchiveButton')['confirm']);
+IPS_RequestAction($tile, 'Archive', '');
+check('Archiv: alle drei, nur der Verbrauch als Zähler', $field($tile, 'ArchivePanel') === 'Archiv – vollständig' && Stub::$aggregation[vid($tile, 'Energy')] === 1 && (Stub::$aggregation[vid($tile, 'Room')] ?? 0) === 0 && Stub::$archived[vid($tile, 'Target')] === true);
+$now = time();
+foreach ([3.1, 3.62, 2.95, null, 4.02, 3.37, 2.84] as $i => $kwh) {
+    if ($kwh !== null) {
+        Stub::$aggregated[vid($tile, 'Energy')][] = ['TimeStamp' => strtotime('today -' . (6 - $i) . ' days'), 'Avg' => $kwh];
+    }
+}
+$curve = [[-90000, 22.6], [-72000, 22.1], [-50000, 21.5], [-36000, 21.4], [-21600, 22.3], [-14400, 23.0], [-7200, 22.8], [-1800, 23.2]];
+Stub::$logged[vid($tile, 'Room')] = array_map(fn(array $p): array => ['TimeStamp' => $now + $p[0], 'Value' => $p[1]], $curve);
+Stub::$logged[vid($tile, 'Target')] = [['TimeStamp' => $now - 400000, 'Value' => 22.0], ['TimeStamp' => $now - 25000, 'Value' => 24.0]];
+buffer($tile, 'TileArchive', '');
+$d = $tileData();
+check('Kachel: Verbrauch aus dem Archiv, Lücke bleibt Lücke', $d['today'] === '2,84 kWh' && count($d['days']) === 7 && $d['days'][3][1] === null && $d['days'][6][1] === 2.84 && $d['days'][0][0] !== '', $d['days']);
+check('Kachel: Verlauf 24 Stunden, letzter Wert gilt weiter', count($d['curve']['room']) === 97 && $d['curve']['room'][0] === 22.6 && !in_array(null, $d['curve']['room'], true) && end($d['curve']['room']) === 23.2 && $d['curve']['target'][0] == 22 && end($d['curve']['target']) == 24, $d['curve']);
+Stub::$logged[vid($tile, 'Room')] = array_slice(Stub::$logged[vid($tile, 'Room')], 4);
+buffer($tile, 'TileArchive', '');
+$d = $tileData();
+check('Kachel: vor dem ersten Wert keine Linie', $d['curve']['room'][0] === null && end($d['curve']['room']) === 23.2);
+Stub::$aggregation[vid($tile, 'Energy')] = 0;
+buffer($tile, 'TileArchive', '');
+check('Kachel: Energie nur als Zähler', $tileData()['today'] === null && $tileData()['days'] === null && $tileData()['curve'] !== null);
+Stub::$aggregation[vid($tile, 'Energy')] = 1;
+setProp($tile, 'TileDesign', 1);
+$d = $tileData();
+check('Kachel: Kompakt nur mit dem Verbrauch von heute', $d['today'] === '2,84 kWh' && $d['days'] === null && $d['curve'] === null);
+check('Kachel: nur lesen im Archiv', array_filter(Stub::$log, fn($l) => str_contains($l, 'AC_GetLoggedValues')) === []);
+receive($gw, "$tq/status", 'offline');
+check('Kachel: offline', in_array($tileData()['online'], [0, 2], true));
+receive($gw, "$tq/status", 'online');
+$new = Stub::CreateInstance('SamsungKlimaDevice');
+check('Kachel: noch nicht eingerichtet', str_contains(Stub::$instances[$new]->GetVisualizationTile(), '\\"ready\\":false'));
+check('Kachel: Seite ohne fremde Adressen', !preg_match('~(src|href)\s*=|https?://|@import~', str_replace('http://www.w3.org', '', $page())));
+check('Kachel: jeder Text der Seite kommt vom Modul', array_diff(array_unique((preg_match_all('/\bl\.([a-zA-Z]+)/', (string) file_get_contents("$root/SamsungKlimaDevice/module.html"), $mm) ? $mm[1] : [])), array_keys($tileData()['l'])) === [], $mm[1] ?? []);
+if (($file = getenv('TILE_DATA')) !== false) { // for pictures of the tile
+    setProp($tile, 'TileDesign', 2);
+    file_put_contents($file, json_encode($tileData()));
+}
+
 check('Alle Texte übersetzt', Stub::$missingTranslations === [], array_keys(Stub::$missingTranslations));
 check('Archiv: keine Warnung von Symcon', array_filter(Stub::$log, fn($l) => str_contains($l, 'AC_SetAggregationType')) === []);
 check('Kein Buffer zu groß', array_filter(Stub::$log, fn($l) => str_contains($l, '[WARNUNG] Buffer')) === []);

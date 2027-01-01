@@ -364,6 +364,45 @@
         },
         {
             "type": "ExpansionPanel",
+            "name": "TilePanel",
+            "caption": "Tile",
+            "items": [
+                {
+                    "type": "Select",
+                    "name": "TileDesign",
+                    "caption": "Design of the tile",
+                    "width": "320px",
+                    "onChange": "IPS_RequestAction($id, 'TileHint', $TileDesign);",
+                    "options": [
+                        {
+                            "caption": "Standard",
+                            "value": 0
+                        },
+                        {
+                            "caption": "Compact",
+                            "value": 1
+                        },
+                        {
+                            "caption": "Extended",
+                            "value": 2
+                        }
+                    ]
+                },
+                {
+                    "type": "Label",
+                    "name": "TileHint",
+                    "caption": "",
+                    "italic": true
+                },
+                {
+                    "type": "Label",
+                    "caption": "Colours and font come from the visualization. The tile can be operated when control is allowed.",
+                    "italic": true
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
             "name": "ArchivePanel",
             "caption": "Archive",
             "items": [

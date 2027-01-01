@@ -53,6 +53,8 @@ final class Stub
     public static array $archived = [];         // variable id => true
     public static array $aggregation = [];      // variable id => 0 standard, 1 counter
     public static array $aggregated = [];       // variable id => rows of AC_GetAggregatedValues (newest first)
+    public static array $logged = [];      // id => [[TimeStamp, Value], …], raw values of the archive
+    public static array $visu = [];        // instance => messages to the tile
     public static array $pushes = [];           // sent push messages [kind, instance, title, text]
     public static array $moduleGuids = [];      // class => module GUID (from module.json)
     public static array $autoConnect = [];      // module GUID => instance IPS_CreateInstance connects to (like ConnectParent)
@@ -245,6 +247,17 @@ function AC_GetLoggingStatus(int $archive, int $id): bool { return Stub::$archiv
 function AC_GetAggregatedValues(int $archive, int $id, int $span, int $start, int $end, int $limit): array
 {
     return array_values(array_filter(Stub::$aggregated[$id] ?? [], fn(array $row): bool => $row['TimeStamp'] >= $start && $row['TimeStamp'] <= $end));
+}
+/** Raw values, newest first; like Symcon only for archived variables. */
+function AC_GetLoggedValues(int $archive, int $id, int $start, int $end, int $limit): array
+{
+    if (!(Stub::$archived[$id] ?? false)) {
+        Stub::Log('[WARNUNG] AC_GetLoggedValues: Diese Variable wird nicht geloggt');
+        return [];
+    }
+    $rows = array_values(array_filter(Stub::$logged[$id] ?? [], fn(array $row): bool => $row['TimeStamp'] >= $start && $row['TimeStamp'] <= $end));
+    usort($rows, fn(array $a, array $b): int => $b['TimeStamp'] <=> $a['TimeStamp']);
+    return $limit > 0 ? array_slice($rows, 0, $limit) : $rows;
 }
 function IPS_ObjectExists(int $id): bool { return isset(Stub::$objects[$id]); }
 function IPS_VariableExists(int $id): bool { return (Stub::$objects[$id]['type'] ?? '') === 'variable'; }
@@ -569,7 +582,7 @@ class IPSModule
     public function ForwardData($JSONString) { return ''; }
     protected function RegisterHook($hook) {}
     protected function SetVisualizationType($t) {}
-    protected function UpdateVisualizationValue($v) { Stub::Log('[VISU] ' . (is_string($v) ? $v : json_encode($v))); }
+    protected function UpdateVisualizationValue($v) { Stub::$visu[$this->InstanceID][] = $v; Stub::Log('[VISU] ' . (is_string($v) ? $v : json_encode($v))); }
 }
 
 class IPSModuleStrict extends IPSModule

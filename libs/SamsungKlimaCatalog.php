@@ -141,6 +141,23 @@ final class SamsungKlimaCatalog
         'OP_DEICE' => self::STATE_DEFROST, 'OP_NONSTOP_DEICE' => self::STATE_DEFROST
     ];
 
+    /** States in which the outdoor unit works. */
+    public const STATES_RUNNING = [self::STATE_STARTING, 3, 4, 5, self::STATE_RUNNING, self::STATE_DEFROST];
+
+    /** Designs of the tile. */
+    public const TILE_STANDARD = 0;
+    public const TILE_COMPACT = 1;
+    public const TILE_EXTENDED = 2;
+    /** Colour of the tile by what it does; while it waits or starts by the mode. */
+    public const TILE_KINDS_STATE = [3 => 'cool', 4 => 'heat', 5 => 'dry', 6 => 'fan'];
+    public const TILE_KINDS_MODE = [0 => 'auto', 1 => 'cool', 2 => 'dry', 3 => 'fan', 4 => 'heat'];
+    public const TILE_DELAY_MS = 1000;       // collect messages that arrive together
+    public const TILE_ALIVE = 30;            // seconds until the time of the last data is sent again without any change
+    public const TILE_NOTE = 15;             // seconds a notice is part of the data
+    public const TILE_ARCHIVE_EVERY = 300;   // read the archive at most every 5 minutes
+    public const TILE_STEP = 900;            // one point of the curve per 15 minutes
+    public const TILE_DAYS = 7;
+
     /** Choices of "Switch off in" (minutes). */
     public const OFF_TIMES = [0 => 'Off', 30 => '30 min', 60 => '1 h', 120 => '2 h', 180 => '3 h', 240 => '4 h', 360 => '6 h', 480 => '8 h'];
 

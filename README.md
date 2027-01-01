@@ -2,7 +2,7 @@
 
 Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 am Gerätebus F1/F2. Der ESP läuft mit **ESPHome** und schickt alle Werte per MQTT an Symcon – lokal, ohne Samsung-Cloud und ohne SmartThings-Abo.
 
-**Aktuelle Version:** 1.0 (Build 13)
+**Aktuelle Version:** 1.0 (Build 14)
 
 ## Inhalt
 
@@ -17,10 +17,11 @@ Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 
 9. [Betriebszustand, Abschalttimer, Archiv](#9-betriebszustand-abschalttimer-archiv)
 10. [Fensterkontakte](#10-fensterkontakte)
 11. [Absenkung](#11-absenkung)
-12. [Verbindung mit KNX über connect2KNX](#12-verbindung-mit-knx-über-connect2knx)
-13. [PHP-Befehle](#13-php-befehle)
-14. [Fehlersuche](#14-fehlersuche)
-15. [Lizenz und Markenhinweis](#15-lizenz-und-markenhinweis)
+12. [Kachel](#12-kachel)
+13. [Verbindung mit KNX über connect2KNX](#13-verbindung-mit-knx-über-connect2knx)
+14. [PHP-Befehle](#14-php-befehle)
+15. [Fehlersuche](#15-fehlersuche)
+16. [Lizenz und Markenhinweis](#16-lizenz-und-markenhinweis)
 
 ## 1. Funktionsumfang
 
@@ -37,6 +38,7 @@ Symcon-Modul für Samsung-Klimageräte (z. B. WindFree) mit einem kleinen ESP32 
 - Zeigt auf Wunsch die Temperatur eines eigenen Raumfühlers und den Verbrauch eines eigenen Zählers (z. B. Shelly).
 - Fensterkontakte: Klimagerät aus, herunterregeln oder nur lüften, solange ein Fenster offen ist.
 - Absenkung per Schalter, z. B. nachts über einen Wochenplan.
+- Kachel für die Visualisierung in drei Designs, zum Anzeigen und Bedienen.
 - Push-Nachrichten an Visualisierung oder Pushover.
 - Schnittstelle für connect2KNX.
 
@@ -159,7 +161,7 @@ Gesendet wird einmal je Vorfall. Dass etwas wieder in Ordnung ist, steht nur in 
 
 **Ausschalten in** gibt es nur mit freigegebener Steuerung. Wird die Steuerung gesperrt, endet der Timer. Die Variablen bleiben. Er übersteht einen Neustart von Symcon. Wird das Gerät vorher ausgeschaltet, endet er. Ist der ESP im Moment des Ausschaltens offline, versucht es das Modul eine Stunde lang weiter.
 
-**Archiv:** Das Modul speichert selbst keinen Verlauf. Für den Tagesverbrauch muss „Energieverbrauch“ als Zähler archiviert sein, mit eigenem Zähler „Energieverbrauch extern“. Der Knopf „Benötigte Variablen archivieren“ schaltet das nach einer Rückfrage ein.
+**Archiv:** Das Modul speichert selbst keinen Verlauf. Für den Tagesverbrauch muss „Energieverbrauch“ als Zähler archiviert sein, mit eigenem Zähler „Energieverbrauch extern“. Mit dem Kachel-Design „Erweitert“ kommen Raumtemperatur und Solltemperatur dazu. Der Knopf „Benötigte Variablen archivieren“ schaltet das nach einer Rückfrage ein.
 
 ## 10. Fensterkontakte
 
@@ -187,7 +189,24 @@ Unter **Absenkung** eintragen, um wie viel Grad. Dann gibt es den Schalter „Ab
 - Bei 0 °C steht „Absenkung“ auf Aus und lässt sich nicht schalten. „Sollwert am Gerät“ ist dann gleich der Solltemperatur.
 - Eine Änderung per Fernbedienung oder App rechnet das Modul auf die normale Solltemperatur zurück.
 
-## 12. Verbindung mit KNX über connect2KNX
+## 12. Kachel
+
+Das Klimagerät hat eine eigene Kachel für die Visualisierung. Das Design wählt man im Klimagerät unter **Kachel**:
+
+| Design | Inhalt |
+|---|---|
+| **Standard** (ab Werk) | Anlagenbild mit Außengerät und Haus, darunter die Bedienung |
+| **Kompakt** | alle wichtigen Werte als Karte, darunter die Bedienung |
+| **Erweitert** | wie Kompakt, dazu Raumtemperatur der letzten 24 Stunden, Energie der letzten 7 Tage und Diagnose |
+
+- **Aussehen:** Farben und Schrift kommen von der Visualisierung, hell und dunkel. Ist die Kachel breit genug, stehen Werte und Bedienung nebeneinander. In einer sehr kleinen Kachel stehen nur Raumtemperatur und Zustand.
+- **Bedienen** geht nach „Steuerung freigeben“. Eine gewählte Taste blinkt, bis das Klimagerät die Änderung bestätigt. Klappt etwas nicht, steht der Grund unten in der Kachel.
+- **Inhalt:** Angezeigt wird nur, was das Klimagerät meldet und was eingerichtet ist. Ein eigener Raumfühler und ein eigener Zähler haben Vorrang vor den Werten des Klimageräts.
+- **Verlauf und Energie** kommen nur aus dem Archiv von Symcon. Was dafür fehlt, steht unter **Archiv**, der Knopf dort schaltet es nach einer Rückfrage ein. Ohne Archivierung fehlt der Teil in der Kachel.
+
+Wer lieber die Darstellung von Symcon möchte, stellt sie in der Visualisierung in der Kachel der Instanz um.
+
+## 13. Verbindung mit KNX über connect2KNX
 
 Ist das Modul connect2KNX installiert, wählt man dort im **connect2KNX Device** einfach das Klimagerät aus. Zu jeder Variable ist dann der passende Datentyp vorgeschlagen, nur die Gruppenadressen trägt man selbst ein. Bedienbar vom Bus aus ist, was in Symcon bedienbar ist, also erst nach „Steuerung freigeben“.
 
@@ -201,7 +220,7 @@ Ist das Modul connect2KNX installiert, wählt man dort im **connect2KNX Device**
 
 Ohne connect2KNX hat das alles keine Wirkung.
 
-## 13. PHP-Befehle
+## 14. PHP-Befehle
 
 Werte ändern: `RequestAction($VariablenID, $Wert);`
 
@@ -209,13 +228,13 @@ Werte ändern: `RequestAction($VariablenID, $Wert);`
 
 `SKLIMAD_GetKNXDescription(int $InstanzID): string` – beschreibt die Variablen eines Klimageräts für connect2KNX (JSON), leer ohne Variablen. Ändert nichts.
 
-## 14. Fehlersuche
+## 15. Fehlersuche
 
 - **Kein Klimagerät gefunden:** Broker-Adresse, Benutzer und Passwort in ESPHome prüfen. Im Debug des Gateways erscheinen die Meldungen erkannter Geräte.
 - **Wert fehlt:** In der Liste steht „nicht gemeldet“ → unter „Zuordnung“ nachsehen.
 - **Update angekommen?** Ganz unten in jedem Formular steht die installierte Version.
 
-## 15. Lizenz und Markenhinweis
+## 16. Lizenz und Markenhinweis
 
 CC BY-NC-SA 4.0, siehe [LICENSE](LICENSE). Autor: Peter Chrisben.
 
